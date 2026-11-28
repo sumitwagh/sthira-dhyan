@@ -22,7 +22,7 @@ enum TimelineBuilder {
     static func clipDur(_ text: String, voice: String) -> Double {
         let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let c = Content.voices[voice]?[key] { return c.dur }
-        return max(1.5, Double(text.count) / 12)
+        return max(1.5, Double(text.count) / (AppLang.isEN ? 13 : 12))
     }
 
     static func build(_ key: String, minutes: Double, voice: String) -> Timeline {

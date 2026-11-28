@@ -132,7 +132,7 @@ struct ProgressScreen: View {
                         Text(m > 0 ? D(m) : " ").font(.ui(11)).foregroundStyle(Color.muted)
                         RoundedRectangle(cornerRadius: 5).fill(m > 0 ? Color.sage : Color.line)
                             .frame(height: max(3, CGFloat(m) / CGFloat(maxV) * 110))
-                        Text(d.formatted(.dateTime.weekday(.narrow).locale(Locale(identifier: "mr_IN")))).font(.ui(11)).foregroundStyle(Color.faint)
+                        Text(d.formatted(.dateTime.weekday(.narrow).locale(AppLang.locale))).font(.ui(11)).foregroundStyle(Color.faint)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -214,7 +214,7 @@ struct Certificate: View {
                 Text(name.isEmpty ? "—" : name).font(.display(32)).foregroundStyle(Color(red: 0.157, green: 0.188, blue: 0.145))
                 Text(T("cert_line")).font(.ui(14)).foregroundStyle(.gray)
                 Text(T("level", ["n": level.n]) + " · " + level.name).font(.display(22)).foregroundStyle(Color(red: 0.227, green: 0.302, blue: 0.208))
-                Text(date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "mr_IN")))).font(.ui(13)).foregroundStyle(.gray)
+                Text(date.formatted(.dateTime.day().month(.wide).year().locale(AppLang.locale))).font(.ui(13)).foregroundStyle(.gray)
             }
             .padding(30)
         }

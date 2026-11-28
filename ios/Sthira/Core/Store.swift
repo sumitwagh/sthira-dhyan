@@ -87,6 +87,7 @@ struct AppState: Codable, Equatable {
     var daily: [String: Date] = [:]
     var haptics = true
     var journal: [JournalEntry] = []
+    var lang = "mr"
     // sync bookkeeping (shared with the web app)
     var createdAt: Date?
     var prefsAt: Date?
@@ -98,7 +99,7 @@ struct AppState: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case onboarded, name, exp, goals, avail, tech, tod, reminderOn, reminderTime, weekly, planMin, planSince, planDismissed
         case lessons, saved, sessions, lastStep, guidedPos, badges, wisdomRead, wisdomQuiz, wisdomChal, tests, sound, mix, voiceName, daily, haptics, journal
-        case createdAt, prefsAt, resetAt, journalDeleted
+        case createdAt, prefsAt, resetAt, journalDeleted, lang
     }
 
     init(from decoder: Decoder) throws {
@@ -115,6 +116,7 @@ struct AppState: Codable, Equatable {
         daily = c.v(.daily, d.daily); haptics = c.v(.haptics, d.haptics); journal = c.v(.journal, d.journal)
         createdAt = c.v(.createdAt, d.createdAt); prefsAt = c.v(.prefsAt, d.prefsAt); resetAt = c.v(.resetAt, d.resetAt)
         journalDeleted = c.v(.journalDeleted, d.journalDeleted)
+        lang = c.v(.lang, d.lang) == "en" ? "en" : "mr"
     }
 }
 
@@ -159,6 +161,7 @@ struct Badge: Identifiable {
 final class Store {
     var state: AppState {
         didSet {
+            AppLang.current = state.lang
             scheduleSave()
             if !applyingRemote {
                 editedAt = Date()
@@ -188,6 +191,7 @@ final class Store {
         } else {
             state = AppState()
         }
+        AppLang.current = state.lang
         let e = UserDefaults.standard.double(forKey: "sthira.editedAt")
         editedAt = e > 0 ? Date(timeIntervalSince1970: e) : nil
         cloud.store = self
@@ -444,6 +448,7 @@ final class Store {
 
     func resetAll() {
         var s = AppState()
+        s.lang = state.lang
         s.resetAt = Date()
         state = s
     }

@@ -18,7 +18,7 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "mr_IN"))))
+                    Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide).locale(AppLang.locale)))
                         .font(.ui(14, .semibold)).foregroundStyle(Color.muted)
                     Text(greeting + (store.state.name.isEmpty ? "" : ", " + store.state.name)).font(.display(32))
                     Text(T("today_sub")).foregroundStyle(Color.muted)
@@ -128,7 +128,7 @@ struct WeekSummary: View {
         let lessonsWk = store.state.lessons.values.filter { $0.done && ($0.at ?? .distantPast) >= st.weekStart }.count
         let chal = store.state.daily.values.filter { $0 >= st.weekStart }.count
         let msg = st.weekMin == 0 ? T("ws_msg_0") : st.weekMin >= pm ? T("ws_msg_up") : T("ws_msg_steady")
-        let labels = ["सो", "मं", "बु", "गु", "शु", "श", "र"]
+        let labels = AppLang.isEN ? ["M", "T", "W", "T", "F", "S", "S"] : ["सो", "मं", "बु", "गु", "शु", "श", "र"]
         let todayIdx = (Calendar.current.component(.weekday, from: Date()) + 5) % 7
         Card(bg: .sunk, stroke: nil) {
             HStack { Text(T("ws_title")).font(.display(20)); Spacer(); Text(T("ws_vs", ["m": pm])).font(.ui(12)).foregroundStyle(Color.muted) }

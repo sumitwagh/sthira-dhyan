@@ -302,9 +302,10 @@ h1,h2,h3{line-height:1.35}
 .tabbar .tab svg{width:21px;height:21px}
 .verse{margin:0;padding:22px 18px 16px;background:var(--paper);border-radius:var(--r-m);text-align:center;position:relative}
 .verse::before,.verse::after{content:"";position:absolute;left:18%;right:18%;height:3px;border-top:1px solid var(--kesar);border-bottom:1px solid var(--kesar);opacity:.35}
-.verse::before{top:10px}.verse::after{bottom:44px}
-.verse blockquote{margin:0 0 26px;font-family:var(--f-sa);font-size:1.3rem;line-height:1.85;color:var(--ink);display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
-.verse.small blockquote{font-size:1.1rem;margin-bottom:24px}
+.verse::before{top:10px}.verse::after{display:none}
+.verse figcaption::before{content:"";display:block;width:64%;margin:0 auto 12px;height:3px;border-top:1px solid var(--kesar);border-bottom:1px solid var(--kesar);opacity:.35}
+.verse blockquote{margin:0 0 14px;font-family:var(--f-sa);font-size:1.3rem;line-height:1.85;color:var(--ink);display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.verse.small blockquote{font-size:1.1rem;margin-bottom:12px}
 .verse figcaption{font-size:var(--t-xs);color:var(--kesar);font-weight:500}
 .sa{font-family:var(--f-sa)}
 .tr{font-size:var(--t-m)}

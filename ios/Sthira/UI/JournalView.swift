@@ -18,7 +18,7 @@ struct JournalView: View {
             ForEach(entries) { e in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(e.at.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(Locale(identifier: "mr_IN"))) + (e.min.map { " · " + T("j_session", ["n": Int($0)]) } ?? ""))
+                        Text(e.at.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(AppLang.locale)) + (e.min.map { " · " + T("j_session", ["n": Int($0)]) } ?? ""))
                             .font(.ui(12)).foregroundStyle(Color.muted)
                         Spacer()
                         if let m = e.mood { Chip(text: T("mood_\(m)"), tint: .kesar, bg: .kesarSoft) }

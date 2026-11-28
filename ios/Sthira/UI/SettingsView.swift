@@ -22,6 +22,9 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var store = store
         Form {
+            Section {
+                LanguagePicker().padding(.vertical, 6)
+            } header: { Text(T("s_lang") + " · " + (AppLang.isEN ? "भाषा" : "Language")) } footer: { Text(T("s_lang_note")) }
             Section(T("ac_title")) { AccountView().padding(.vertical, 6) }
             Section(T("ob_name")) {
                 TextField(T("ob_name_ph"), text: $store.state.name)
@@ -82,5 +85,26 @@ struct SettingsView: View {
             Button(T("s_reset_yes"), role: .destructive) { store.resetAll(); Reminders.schedule(on: false, time: ""); dismiss() }
             Button(T("cancel"), role: .cancel) {}
         }
+    }
+}
+
+/// मराठी / English switch. Changes the whole app (content, guidance voice, dates and numbers).
+struct LanguagePicker: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(["mr", "en"], id: \.self) { l in
+                Pill(text: l == "en" ? "English" : "मराठी", selected: store.state.lang == l) { set(l) }
+                    .environment(\.locale, Locale(identifier: l == "en" ? "en_IN" : "mr_IN"))
+            }
+        }
+        .accessibilityLabel("Language / भाषा")
+    }
+
+    private func set(_ l: String) {
+        guard store.state.lang != l else { return }
+        AudioEngine.shared.stopVoice()
+        store.state.lang = l
+        if store.state.onboarded { Reminders.schedule(on: store.state.reminderOn, time: store.state.reminderTime) }
     }
 }

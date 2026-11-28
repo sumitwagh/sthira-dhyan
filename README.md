@@ -1,5 +1,7 @@
 # स्थिर (Sthira) — मराठी ध्यान आणि ज्ञान
 
+Available in **Marathi and English** (switch under Settings → भाषा / Language, or on the first onboarding screen).
+
 A Marathi meditation learning app: a 5-level, 28-lesson course, guided sessions with Marathi narration,
 pranayama pacing, procedurally generated Indian music (tanpura, bansuri in Raga Bhupali) and nature sounds,
 plus 32 lessons of practical wisdom from the Bhagavad Gita, Upanishads, Ramayana, Mahabharata, Chanakya Niti,
@@ -10,6 +12,12 @@ Yoga Sutras and Ayurveda.
 - `audio/{female,male}/*.mp3` — narration packs, one per guided session plus lesson introductions
 - `src/` — editable sources (`bash src/build.sh` concatenates them and rebuilds `index.html`)
 - `voice/` — narration pipeline (AI4Bharat Indic-TTS Marathi FastPitch + HiFi-GAN, MIT licence)
+
+## Languages
+- Marathi is the original; English lives in `src/en/*.json` as overlays (same ids/structure, text only) and is
+  merged in at runtime. The iOS app ships the merged copies (`Resources/Data/*-en.json`).
+- Sanskrit verses stay in Sanskrit; translations, explanations, quizzes and guided-session scripts are translated.
+- Marathi narration is pre-recorded; in English the device's own text-to-speech voice reads the guidance.
 
 ## Account & sync
 - Email/password sign-in (Supabase Auth). Each user's data lives in one row of `public.sthira_sync`

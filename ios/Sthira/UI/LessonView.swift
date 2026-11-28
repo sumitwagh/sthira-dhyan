@@ -77,7 +77,7 @@ struct LessonView: View {
                 Orb().frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 6) {
                     Eyebrow(text: T("teacher_says"))
-                    if AudioEngine.shared.hasClip(lesson.intro, voice: store.state.voiceName) {
+                    if AudioEngine.shared.canNarrate(lesson.intro, voice: store.state.voiceName) {
                         Button {
                             if narrating { stopNarration() } else {
                                 narrating = true

@@ -56,11 +56,13 @@ struct RootView: View {
                     NavigationStack { ProgressScreen() }
                         .tabItem { Label(T("nav_progress"), systemImage: "chart.bar") }.tag(Router.Tab.progress)
                 }
+                .id(store.state.lang)   // rebuild every screen in the new language
             } else {
                 OnboardingView()
             }
         }
         .background(Color.bg)
+        .environment(\.locale, AppLang.locale)
         .fullScreenCover(item: $router.guided) { req in
             GuidedPlayerView(request: req)
         }

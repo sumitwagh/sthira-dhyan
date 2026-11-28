@@ -8,7 +8,7 @@ const DAY = 864e5;
 const dayKey = d => { const x = new Date(d); return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0"); };
 const startOfDay = d => { const x = new Date(d); x.setHours(0,0,0,0); return x.getTime(); };
 const fmtClock = s => { s = Math.max(0, Math.round(s)); return D(Math.floor(s/60)+":"+String(s%60).padStart(2,"0")); };
-const D = x => String(x).replace(/[0-9]/g, d => "०१२३४५६७८९"[d]);
+const D = x => L() === "en" ? String(x) : String(x).replace(/[0-9]/g, d => "०१२३४५६७८९"[d]);
 const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 
 /* ---------- state ---------- */
@@ -21,10 +21,32 @@ let J = { entries:[] };
 const ui = { wCat:"", wSrc:"", wQ:"", wl:null, wPick:null, wt:null, view:"today", lesson:null, step:0, learnTab:"course", techQ:"", techTag:"", ob:0, quizPick:null, timer:{min:10, interval:0, amb:"none", silent:false}, confirm:null };
 
 /* ---------- i18n ---------- */
-const L = () => "mr";
-const t = (k, v) => { let s = STR.mr[k]; if (s == null) return k; if (v) for (const n in v) s = s.split("{"+n+"}").join(D(v[n])); return s; };
-const C = () => CONTENT[L()];
+const L = () => (S && S.profile && S.profile.lang === "en") ? "en" : "mr";
+const LOC = () => L() === "en" ? "en-IN" : "mr-IN";
+const t = (k, v) => { let s = (STR[L()] || {})[k]; if (s == null) s = STR.mr[k]; if (s == null) return k; if (v) for (const n in v) s = s.split("{"+n+"}").join(D(v[n])); return s; };
+const C = () => CONTENT[L()] || CONTENT.mr;
 const lessonsArr = () => COURSE.lessons;
+
+/* ---------- content language: Marathi originals + English overlay (EN, from src/en/*.json) ---------- */
+const BASE = { COURSE: JSON.parse(JSON.stringify(COURSE)), WISDOM: JSON.parse(JSON.stringify(WISDOM)), SCRIPTS: JSON.parse(JSON.stringify(SCRIPTS)), TECH: JSON.parse(JSON.stringify(CONTENT.mr.techniques)) };
+function overlay(base, over){
+  if (over == null) return JSON.parse(JSON.stringify(base));
+  if (Array.isArray(base)) {
+    if (!base.length || base.every(x => x == null || typeof x !== "object")) return Array.isArray(over) && over.length ? over.slice() : base.slice();
+    return base.map((x, i) => overlay(x, Array.isArray(over) ? over[i] : (x && x.id != null ? over[x.id] : null)));
+  }
+  if (base && typeof base === "object") { const o = {}; Object.keys(base).forEach(k => { o[k] = overlay(base[k], over[k]); }); return o; }
+  return (typeof over === typeof base && over !== "") ? over : base;
+}
+let contentLang = "mr";
+function applyContentLang(){
+  const lang = L(); if (lang === contentLang) return; contentLang = lang;
+  const en = lang === "en" && typeof EN !== "undefined" ? EN : {};
+  const c = overlay(BASE.COURSE, en.course); COURSE.levels = c.levels; COURSE.books = c.books; COURSE.lessons = c.lessons;
+  const w = overlay(BASE.WISDOM, en.wisdom); WISDOM.cats = w.cats; WISDOM.srcs = w.srcs; WISDOM.lessons = w.lessons;
+  const sc = overlay(BASE.SCRIPTS, en.scripts); Object.keys(sc).forEach(k => { SCRIPTS[k] = sc[k]; });
+  CONTENT.en = { techniques: overlay(BASE.TECH, en.techniques) }; CONTENT.mr = Object.assign(CONTENT.mr, { techniques: BASE.TECH });
+}
 const lessonIdx = id => lessonsArr().findIndex(l => l.id === id);
 
 /* ---------- persistence ---------- */
@@ -154,7 +176,7 @@ function syncLine(){
   if (!Cloud.on) return "";
   if (Cloud.status === "busy") return t("ac_syncing");
   if (Cloud.status === "err") return t("ac_sync_failed");
-  return Cloud.lastSync ? t("ac_last") + " " + new Date(Cloud.lastSync).toLocaleString("mr-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : t("ac_never");
+  return Cloud.lastSync ? t("ac_last") + " " + new Date(Cloud.lastSync).toLocaleString(LOC(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : t("ac_never");
 }
 function paintSync(){ const el = document.getElementById("sync-line"); if (el) el.textContent = syncLine(); }
 function authErr(e){
@@ -213,7 +235,7 @@ function bindAccount(){
     a.busy = false; render();
   });
 }
-function normalize(s){ const d = DEFAULT(); const o = Object.assign(d, s || {}); o.profile = Object.assign(DEFAULT().profile, (s||{}).profile||{}); o.plan = Object.assign(DEFAULT().plan, (s||{}).plan||{}); o.reminder = Object.assign(DEFAULT().reminder, (s||{}).reminder||{}); o.wisdom = Object.assign(DEFAULT().wisdom, (s||{}).wisdom||{}); o.profile.lang = "mr"; o.sound = Object.assign(DEFAULT().sound, (s||{}).sound||{}); o.mix = Object.assign(DEFAULT().mix, (s||{}).mix||{});
+function normalize(s){ const d = DEFAULT(); const o = Object.assign(d, s || {}); o.profile = Object.assign(DEFAULT().profile, (s||{}).profile||{}); o.plan = Object.assign(DEFAULT().plan, (s||{}).plan||{}); o.reminder = Object.assign(DEFAULT().reminder, (s||{}).reminder||{}); o.wisdom = Object.assign(DEFAULT().wisdom, (s||{}).wisdom||{}); o.profile.lang = o.profile.lang === "en" ? "en" : "mr"; o.sound = Object.assign(DEFAULT().sound, (s||{}).sound||{}); o.mix = Object.assign(DEFAULT().mix, (s||{}).mix||{});
   if (!(s||{}).cv) { const MAP = { l1:"1.1", l2:"1.3", l3:"1.4", l4:"1.5", l5:"1.6", l6:"1.2" }; Object.entries(MAP).forEach(([a,b]) => { if (o.lessons[a] && o.lessons[a].done) o.lessons[b] = Object.assign({ quiz:true }, o.lessons[a]); }); ["l1","l2","l3","l4","l5","l6","l7","l8","l9"].forEach(k => delete o.lessons[k]); o.lastPos = null; o.saved = (o.saved||[]).filter(x=>!/^l\d$/.test(x)); o.cv = 2; }
   return o; }
 
@@ -406,8 +428,9 @@ const Audio = {
   clipFor(text){ const m = VM()[text.trim()]; return m ? { pack: m[0], start: m[1], dur: m[2] } : null; },
   preload(texts){ const packs = new Set(); texts.forEach(x => { const m = this.clipFor(x); if (m) packs.add(m.pack); }); return Promise.all([...packs].map(p => this.loadPack(p).catch(()=>null))); },
   async say(text, onEnd){ const clip = this.clipFor(text); const c = this.ensure();
-    if (!clip || !c) { Voice.speak(text, 1); return; }
-    let buf; try { buf = await this.loadPack(clip.pack); } catch(e) { Voice.speak(text, 1); return; }
+    const device = () => { if (c) this.setDuck(true); Voice.speak(text, 1, () => { if (c && !this.voiceSrc) this.setDuck(false); if (onEnd) onEnd(); }); };
+    if (!clip || !c) { device(); return; }
+    let buf; try { buf = await this.loadPack(clip.pack); } catch(e) { device(); return; }
     this.voiceQ.push({ buf, clip, onEnd }); if (!this.voiceSrc) this.nextVoice(); },
   nextVoice(){ const it = this.voiceQ.shift(); if (!it) { this.voiceSrc = null; this.duckN = 0; this.setDuck(false); return; }
     const c = this.ctx, s = c.createBufferSource(); s.buffer = it.buf; s.connect(this.bus.voice); this.voiceSrc = s; this.duckN = 1; this.setDuck(true);
@@ -420,15 +443,17 @@ const Audio = {
 /* ---------- fallback speech (browser voice) ---------- */
 const Voice = {
   voices:[], init(){ if (!("speechSynthesis" in window)) return; const load=()=>{ this.voices = speechSynthesis.getVoices() || []; }; load(); try { speechSynthesis.onvoiceschanged = load; } catch(e){} },
-  pick(){ const v = this.voices; const score = x => (x.lang||"").toLowerCase().startsWith("mr") ? 10 + (/natural|online|neural|google/i.test(x.name) ? 5 : 0) : (x.lang||"").toLowerCase().startsWith("hi") ? 3 : 0;
+  pick(){ const v = this.voices; const en = L() === "en"; const nice = x => /natural|online|neural|google|enhanced|premium|siri/i.test(x.name) ? 5 : 0;
+    const score = x => { const l = (x.lang||"").toLowerCase(); if (en) return l === "en-in" ? 12 + nice(x) : l.startsWith("en-gb") || l.startsWith("en-us") ? 10 + nice(x) : l.startsWith("en") ? 8 : 0;
+      return l.startsWith("mr") ? 10 + nice(x) : l.startsWith("hi") ? 3 : 0; };
     const best = [...v].sort((a,b)=>score(b)-score(a))[0]; return best && score(best) > 0 ? best : null; },
-  speak(text, rate){ if (!("speechSynthesis" in window)) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); const p = this.pick(); if (p) { u.voice = p; u.lang = p.lang; } else u.lang = "mr-IN"; u.rate = .82*(rate||1); speechSynthesis.speak(u); } catch(e){} },
+  speak(text, rate, onEnd){ if (!("speechSynthesis" in window)) { if (onEnd) onEnd(); return; } try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); if (onEnd) { let fired = false; u.onend = u.onerror = () => { if (!fired) { fired = true; onEnd(); } }; } const p = this.pick(); if (p) { u.voice = p; u.lang = p.lang; } else u.lang = L() === "en" ? "en-IN" : "mr-IN"; u.rate = (L() === "en" ? .9 : .82)*(rate||1); speechSynthesis.speak(u); } catch(e){} },
   stop(){ try { if ("speechSynthesis" in window) speechSynthesis.cancel(); } catch(e){} }
 };
 
 /* ---------- timeline builder ---------- */
-const VM = () => (VOICE_MAP[Audio.voiceName()] || {});
-const clipDur = text => { const m = VM()[(text||"").trim()]; return m ? m[2] : Math.max(1.5, (text||"").length / 12); };
+const VM = () => L() === "en" ? {} : (VOICE_MAP[Audio.voiceName()] || {});
+const clipDur = text => { const m = VM()[(text||"").trim()]; return m ? m[2] : Math.max(1.5, (text||"").length / (L() === "en" ? 13 : 12)); };
 function buildTimeline(key, min){
   const sc = SCRIPTS[key] || SCRIPTS.settle; const total = Math.round(min*60); const ev = [];
   const say = (t, text) => { ev.push({ t, kind:"voice", text }); return t + clipDur(text); };
@@ -539,7 +564,7 @@ function demo2(kind){
       <g ${st}><circle cx="200" cy="105" r="18"/><path d="M182 140c4-10 10-14 18-14s14 4 18 14"/></g><path d="M196 112h8" stroke="var(--kesar)" stroke-width="3" stroke-linecap="round"/>`);
     case "lying": return wrap(`<rect x="40" y="170" width="320" height="14" rx="7" fill="var(--sage)" opacity=".25"/><g ${st}><circle cx="80" cy="150" r="14"/><path d="M94 156h120l40 0M214 156l40 0 40 4M254 156l56 6"/><path d="M120 156l20 14M160 156l20 14"/></g>
       ${[0,1,2,3,4,5].map(i=>`<circle cx="${110+i*38}" cy="140" r="5" fill="var(--kesar)" class="dm-pulse" style="animation-delay:${i*.5}s"/>`).join("")}`);
-    case "senses": return wrap(`${["कान","त्वचा","डोळे","नाक","जीभ"].map((w,i)=>{ const a = -Math.PI/2 + i*2*Math.PI/5; const x = 200+Math.cos(a)*92, y = 125+Math.sin(a)*92; return `<g><circle cx="${x}" cy="${y}" r="24" fill="var(--surface)" stroke="var(--line)"/><text x="${x}" y="${y+5}" text-anchor="middle" ${fs}>${w}</text><path d="M${x} ${y} L${200+(x-200)*.45} ${125+(y-125)*.45}" stroke="var(--sage)" stroke-width="2" class="dm-dash"/></g>`; }).join("")}<circle cx="200" cy="125" r="22" fill="var(--sage)" opacity=".8" class="dm-breath"/>`);
+    case "senses": return wrap(`${(L()==="en"?["Ears","Skin","Eyes","Nose","Tongue"]:["कान","त्वचा","डोळे","नाक","जीभ"]).map((w,i)=>{ const a = -Math.PI/2 + i*2*Math.PI/5; const x = 200+Math.cos(a)*92, y = 125+Math.sin(a)*92; return `<g><circle cx="${x}" cy="${y}" r="24" fill="var(--surface)" stroke="var(--line)"/><text x="${x}" y="${y+5}" text-anchor="middle" ${fs}>${w}</text><path d="M${x} ${y} L${200+(x-200)*.45} ${125+(y-125)*.45}" stroke="var(--sage)" stroke-width="2" class="dm-dash"/></g>`; }).join("")}<circle cx="200" cy="125" r="22" fill="var(--sage)" opacity=".8" class="dm-breath"/>`);
     case "point": return wrap(`${[90,64,40].map((r,i)=>`<circle cx="200" cy="125" r="${r}" fill="none" stroke="var(--line)" stroke-width="1.5"/>`).join("")}<circle cx="200" cy="125" r="6" fill="var(--kesar)" class="dm-pulse"/>
       <circle cx="200" cy="125" r="18" fill="none" stroke="var(--sage)" stroke-width="2" class="dm-breath"/>`);
     case "om": return wrap(`<circle cx="200" cy="125" r="80" fill="var(--sage)" opacity=".1" class="dm-breath"/><text x="200" y="160" text-anchor="middle" font-family="var(--f-sa)" font-size="110" fill="var(--sage-deep)">ॐ</text>`);
@@ -550,7 +575,7 @@ function demo2(kind){
     case "lamp": return wrap(`<path d="M150 190h100c0 18-22 30-50 30s-50-12-50-30z" fill="var(--kesar)" opacity=".75"/><path d="M200 182c-14-14-14-36 0-62 14 26 14 48 0 62z" fill="#F2B84B" opacity=".9"/><path d="M200 176c-6-6-6-16 0-28 6 12 6 22 0 28z" fill="#FFF3C9"/>
       <circle cx="200" cy="150" r="70" fill="#F2B84B" opacity=".12" class="dm-pulse"/>`);
     case "mirror": return wrap(`<ellipse cx="200" cy="120" rx="70" ry="90" fill="var(--paper)" stroke="var(--line)" stroke-width="2"/><circle cx="200" cy="110" r="22" fill="none" stroke="var(--sage-deep)" stroke-width="2" opacity=".5" class="dm-pulse"/><text x="200" y="215" text-anchor="middle" font-family="var(--f-display)" font-size="18" fill="var(--sage-deep)">${esc(t("demo_whoami"))}</text>`);
-    case "steps8": { const L8 = ["यम","नियम","आसन","प्राणायाम","प्रत्याहार","धारणा","ध्यान","समाधी"]; return wrap(L8.map((w,i)=>`<g class="dm-rise" style="animation-delay:${i*.15}s"><rect x="${12+i*47}" y="${200-i*20}" width="44" height="${20+i*20}" rx="6" fill="var(--sage)" opacity="${.2+i*.09}"/><text x="${34+i*47}" y="${194-i*20}" text-anchor="middle" font-family="var(--f-body)" font-size="11" fill="var(--sage-deep)">${w}</text></g>`).join("")); }
+    case "steps8": { const L8 = L()==="en" ? ["Yama","Niyama","Asana","Pranayama","Pratyahara","Dharana","Dhyana","Samadhi"] : ["यम","नियम","आसन","प्राणायाम","प्रत्याहार","धारणा","ध्यान","समाधी"]; return wrap(L8.map((w,i)=>`<g class="dm-rise" style="animation-delay:${i*.15}s"><rect x="${12+i*47}" y="${200-i*20}" width="44" height="${20+i*20}" rx="6" fill="var(--sage)" opacity="${.2+i*.09}"/><text x="${34+i*47}" y="${194-i*20}" text-anchor="middle" font-family="var(--f-body)" font-size="11" fill="var(--sage-deep)">${w}</text></g>`).join("")); }
     case "ocean": return wrap(`<rect x="0" y="120" width="400" height="130" fill="var(--sage)" opacity=".12"/><rect x="0" y="180" width="400" height="70" fill="var(--sage)" opacity=".2"/><g class="dm-wave"><path d="M0 120 C 50 105, 100 135, 150 120 S 250 105, 300 120 S 400 135, 450 120 S 550 105, 600 120" stroke="var(--sage-deep)" stroke-width="2" fill="none"/></g>
       ${[60,180,320].map((x,i)=>`<path d="M${x} 40 C ${x+10} 70, ${x-10} 90, ${x+20} 118" stroke="var(--kesar)" stroke-width="2" fill="none" class="dm-dash" style="animation-delay:${i*.5}s"/>`).join("")}`);
     case "clock": return wrap(`<circle cx="200" cy="125" r="80" fill="none" stroke="var(--line)" stroke-width="3"/><path d="M200 125 L200 65" stroke="var(--sage-deep)" stroke-width="3" stroke-linecap="round"/><g style="transform-origin:200px 125px" class="dm-spin"><path d="M200 125 L250 125" stroke="var(--kesar)" stroke-width="3" stroke-linecap="round"/></g><circle cx="200" cy="125" r="5" fill="var(--sage-deep)"/><text x="200" y="230" text-anchor="middle" ${fs}>३०–४५</text>`);
@@ -566,7 +591,7 @@ function toast(msg){ const box = $("#toasts"); if (!box) return; const el = docu
 /* ---------- theme ---------- */
 let hostTheme = null;
 function applyTheme(){ const r = document.documentElement; if (S.theme==="system") { if (hostTheme) r.setAttribute("data-theme",hostTheme); else r.removeAttribute("data-theme"); } else r.setAttribute("data-theme",S.theme); }
-function applyLang(){ document.documentElement.lang = "mr"; document.title = "स्थिर ध्यान-ज्ञान"; }
+function applyLang(){ applyContentLang(); document.documentElement.lang = L(); document.title = t("doc_title"); }
 
 /* ---------- render: shell ---------- */
 const NAV = ["today","learn","wisdom","practice","journal","progress"];
@@ -587,13 +612,14 @@ function renderView(){
   return vToday();
 }
 
+const LANG_PICK = () => `<div class="pick" role="group" aria-label="Language / भाषा">${["mr","en"].map(l=>`<button class="opt" data-act="set-lang" data-arg="${l}" aria-pressed="${L()===l}" lang="${l}">${l==="en"?"English":"मराठी"}</button>`).join("")}</div>`;
 /* ---------- onboarding ---------- */
 const OB_STEPS = ["welcome","exp","goals","time","tech","tod","safety","ready"];
 function renderOnboarding(){
   const step = OB_STEPS[ui.ob]; const p = S.profile; let body = ""; let canNext = true;
   const prog = `<div class="ob-prog">${OB_STEPS.map((s,i)=>`<i class="${i<=ui.ob?"on":""}"></i>`).join("")}</div>`;
   if (step==="lang") { body = `<h1>${t("ob_lang_title")}</h1><p class="muted">${t("ob_lang_sub")}</p><div class="langs">${["en","mr","hi"].map(l=>`<button class="card-opt" data-act="ob-lang" data-arg="${l}" aria-pressed="${L()===l}">${STR[l]["lang_"+l]}<span class="small muted" style="font-family:var(--f-body)">${STR[l].tagline}</span></button>`).join("")}</div>`; }
-  if (step==="welcome") body = `<div class="ob-orb">${orb()}</div><h1>${t("ob_welcome_title")}</h1><p class="muted">${t("ob_welcome_body")}</p><label class="field">${t("ob_name")}<input type="text" id="ob-name" value="${esc(p.name||Store.name)}" placeholder="${esc(t("ob_name_ph"))}" autocomplete="given-name"></label>
+  if (step==="welcome") body = `${LANG_PICK()}<div class="ob-orb">${orb()}</div><h1>${t("ob_welcome_title")}</h1><p class="muted">${t("ob_welcome_body")}</p><label class="field">${t("ob_name")}<input type="text" id="ob-name" value="${esc(p.name||Store.name)}" placeholder="${esc(t("ob_name_ph"))}" autocomplete="given-name"></label>
     <details class="panel" ${ui.obAuth?"open":""} id="ob-auth"><summary class="small" style="cursor:pointer">${t("ac_ob")}</summary><div style="margin-top:12px">${accountPanel(true)}</div></details>`;
   if (step==="exp") body = `<h1>${t("ob_exp_title")}</h1><div class="stack">${["never","some","regular"].map(e=>`<button class="card-opt" data-act="ob-set" data-k="exp" data-arg="${e}" aria-pressed="${p.exp===e}"><b>${t("exp_"+e)}</b><span class="small muted">${t("exp_"+e+"_d")}</span></button>`).join("")}</div>`;
   if (step==="goals") { body = `<h1>${t("ob_goals_title")}</h1><p class="muted">${t("ob_goals_sub")}</p><div class="pick">${["relax","focus","emotion","aware","sleep","spirit","wisdom"].map(g=>`<button class="opt" data-act="ob-goal" data-arg="${g}" aria-pressed="${p.goals.includes(g)}">${t("goal_"+g)}</button>`).join("")}</div>`; canNext = p.goals.length>0; }
@@ -704,7 +730,7 @@ function vLearn(){
 
 /* ---------- lesson page ---------- */
 const SECS = ["intro","obj","concept","example","demo","steps","guided","tips","mistakes","practice","quiz","complete"];
-function narrBtn(l){ return VM()[l.intro.trim()] ? `<button class="btn small narr" data-act="narrate" data-arg="${l.id}" aria-pressed="${N.playing===l.id}">${ic(N.playing===l.id?"pause":"play")} ${N.playing===l.id?t("narr_stop"):t("narr_play")}</button>` : ""; }
+function narrBtn(l){ return (VM()[l.intro.trim()] || (L() === "en" && "speechSynthesis" in window)) ? `<button class="btn small narr" data-act="narrate" data-arg="${l.id}" aria-pressed="${N.playing===l.id}">${ic(N.playing===l.id?"pause":"play")} ${N.playing===l.id?t("narr_stop"):t("narr_play")}</button>` : ""; }
 function safetyBox(l){ return l.safety ? `<aside class="safety-box" role="note"><b>${t("safety_title")}</b><ul>${l.safety.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></aside>` : ""; }
 function vLesson(){
   const l = lessonGet(ui.lesson); if (!l) { ui.view="learn"; return vLearn(); }
@@ -752,13 +778,13 @@ function vToday(){
   const sug = planSuggestion(); const m = S.plan.min;
   const rec = nl ? nl.guided : { script: prefScript(), min: m }; const recMin = nl ? Math.max(rec.min, 0) : m; const sc = SCRIPTS[rec.script];
   const lastPos = S.lastPos && S.lastPos.lesson === (nl&&nl.id) && S.lastPos.step>0 ? S.lastPos.step : 0;
-  const wkLabels = ["सो","मं","बु","गु","शु","श","र"]; const todayIdx = (new Date().getDay()+6)%7;
+  const wkLabels = L()==="en" ? ["M","T","W","T","F","S","S"] : ["सो","मं","बु","गु","शु","श","र"]; const todayIdx = (new Date().getDay()+6)%7;
   const dots = wkLabels.map((d,i)=>{ const k = dayKey(st.wkStart + i*DAY); return `<span class="wd ${st.days.has(k)?"on":""} ${i===todayIdx?"today":""}"><i></i>${d}</span>`; }).join("");
   const rem = reminderText(); const ch = todayChallenge(); const chDone = !!(S.daily||{})[dayKey(Date.now())];
   const streakTxt = st.streak>0 ? t("streak",{n:st.streak}) : (S.sessions.length ? t("streak_paused") : t("streak_0"));
   const lv = nl ? COURSE.levels[nl.lvl-1] : null;
   return `${topbar()}
-  <div class="greet stack-s"><p class="eyebrow">${new Date().toLocaleDateString("mr-IN",{weekday:"long",day:"numeric",month:"long"})}</p><h1>${esc(greeting())}${name?", "+esc(name):""}</h1><p class="muted">${t("today_sub")}</p></div>
+  <div class="greet stack-s"><p class="eyebrow">${new Date().toLocaleDateString(LOC(),{weekday:"long",day:"numeric",month:"long"})}</p><h1>${esc(greeting())}${name?", "+esc(name):""}</h1><p class="muted">${t("today_sub")}</p></div>
   ${sug?`<div class="suggest"><h3>${t("plan_suggest_title")}</h3><p class="small">${t("plan_suggest_body",sug)}</p><div class="row"><button class="btn primary small" data-act="plan-accept">${t("plan_accept",sug)}</button><button class="btn ghost small" data-act="plan-stay">${t("plan_stay",sug)}</button></div></div>`:""}
   <section class="hero" aria-label="${esc(t("today_rec"))}"><div class="orb-wrap">${orb()}</div><div class="hero-body">
     <p class="eyebrow">${t("today_rec")}</p><h2>${esc(sc.name)}</h2>
@@ -810,7 +836,7 @@ function vProgressCourse(){
 }
 function certSVG(n){
   n = n || 1; const lv = COURSE.levels[n-1]; const name = esc(S.profile.name || Store.name || "");
-  const ats = lvlLessons(n).map(l=>(S.lessons[l.id]||{}).at||0); const when = new Date(Math.max(...ats, 1)).toLocaleDateString("mr-IN",{day:"numeric",month:"long",year:"numeric"});
+  const ats = lvlLessons(n).map(l=>(S.lessons[l.id]||{}).at||0); const when = new Date(Math.max(...ats, 1)).toLocaleDateString(LOC(),{day:"numeric",month:"long",year:"numeric"});
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" role="img" aria-label="${esc(t("cert_title"))}"><rect width="800" height="520" fill="#FBF8F1"/><rect x="24" y="24" width="752" height="472" fill="none" stroke="#566E51" stroke-width="2"/><rect x="34" y="34" width="732" height="452" fill="none" stroke="#D9CFBC"/>
    <circle cx="400" cy="112" r="44" fill="#DDE4D3"/><circle cx="400" cy="112" r="26" fill="#566E51" opacity=".45"/><circle cx="400" cy="112" r="12" fill="#566E51"/>
    <text x="400" y="200" text-anchor="middle" font-family="Tiro Devanagari Marathi, Georgia, serif" font-size="22" fill="#5F6757">${esc(t("app"))} · ${esc(t("cert_title"))}</text>
@@ -938,6 +964,7 @@ function vProgressWisdom(){
 function vSettings(){
   const p = S.profile;
   return `${topbar(t("settings_title"))}
+  <section class="section"><h3>${t("s_lang")} · ${L()==="en"?"भाषा":"Language"}</h3>${LANG_PICK()}<p class="xs muted">${t("s_lang_note")}</p></section>
   <section class="section"><h3>${t("ac_title")}</h3>${accountPanel(false)}</section>
   <section class="section"><h3>${t("s_voice")}</h3><p class="small muted">${t("s_voice_sub")}</p><div class="pick">${["female","male"].map(v=>`<button class="opt" data-act="set-voice" data-arg="${v}" aria-pressed="${(S.voiceName||"female")===v}">${t("v_"+v)}</button>`).join("")}</div></section>
   <section class="section"><h3>${t("snd_title")}</h3>${soundPicker("st")}</section>
@@ -1001,7 +1028,7 @@ function openGuided(script, min, lessonId){
    <p class="caption" id="pl-cap" aria-live="polite">${resumeAt?esc(t("pl_resume_q",{t:fmtClock(resumeAt)})):esc(t("pl_loading"))}</p>
    <div class="stack" style="width:100%;align-items:center;gap:16px"><div class="progressbar"><i id="pl-bar"></i></div>
    ${resumeAt?`<div class="row" id="pl-resume"><button class="btn primary" data-act="pl-resume">${t("pl_resume")}</button><button class="btn" data-act="pl-restart">${t("pl_restart")}</button></div>`:""}
-   <div class="ctrl" id="pl-ctrl" ${resumeAt?"hidden":""}><button class="iconbtn" data-act="pl-back" aria-label="${esc(t("pl_back15"))}">${ic("back15")}</button><button class="bigplay" data-act="pl-toggle" id="pl-btn" aria-label="${esc(t("pl_play"))}">${ic("play")}</button><button class="opt num" data-act="pl-speed" id="pl-speed" aria-label="${esc(t("pl_speed"))}">१×</button></div>
+   <div class="ctrl" id="pl-ctrl" ${resumeAt?"hidden":""}><button class="iconbtn" data-act="pl-back" aria-label="${esc(t("pl_back15"))}">${ic("back15")}</button><button class="bigplay" data-act="pl-toggle" id="pl-btn" aria-label="${esc(t("pl_play"))}">${ic("play")}</button><button class="opt num" data-act="pl-speed" id="pl-speed" aria-label="${esc(t("pl_speed"))}">${D(1)}×</button></div>
    <div class="row" style="justify-content:center"><button class="opt" data-act="pl-cc" aria-pressed="true">${ic("cc",'style="width:18px;height:18px;vertical-align:-4px"')} ${t("pl_captions")}</button><button class="opt" data-act="pl-voice" aria-pressed="true">${ic("vol",'style="width:18px;height:18px;vertical-align:-4px"')} ${t("pl_voice")}</button><button class="opt" data-act="pl-sound" aria-expanded="false">${ic("music",'style="width:18px;height:18px;vertical-align:-4px"')} ${t("pl_sound")}</button></div>
    <div class="sound-panel" id="pl-sound" hidden>${soundPicker("pl")}</div>
    <p class="notice">${t("pl_stop_any")}</p></div></div>`;
@@ -1131,6 +1158,7 @@ document.addEventListener("click", e => {
     case "narrate": narrate(arg); break;
     case "daily-done": S.daily = Object.assign({}, S.daily, { [dayKey(Date.now())]: Date.now() }); save(); checkBadges(); toast(t("chal_toast")); render(); break;
     case "set-voice": S.voiceName = arg; save(); render(); break;
+    case "set-lang": if (arg !== L()) { Audio.stopVoice(); S.profile.lang = arg === "en" ? "en" : "mr"; if (S.profile.onboarded) save(); render(); } break;
     case "pl-speed": { const sp = [0.75,1,1.25]; P.speed = sp[(sp.indexOf(P.speed)+1)%sp.length]; b.textContent = D(P.speed)+"×"; break; }
     case "pl-cc": P.captions = !P.captions; b.setAttribute("aria-pressed", P.captions); { const c = $("#pl-cap"); if (c) c.classList.toggle("hide", !P.captions); } break;
     case "pl-voice": P.voice = !P.voice; b.setAttribute("aria-pressed", P.voice); b.innerHTML = ic(P.voice?"vol":"mute",'style="width:18px;height:18px;vertical-align:-4px"')+" "+t("pl_voice"); if (!P.voice) Audio.stopVoice(); break;

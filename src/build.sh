@@ -6,7 +6,9 @@ echo '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="prec
 echo '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;500;600;700&family=Tiro+Devanagari+Marathi&family=Tiro+Devanagari+Sanskrit&display=swap">'
 echo '<style>'; cat style.css; echo '</style>'
 echo '<div id="app"></div><div class="toasts" id="toasts" aria-live="polite"></div>'
-echo '<script>const CONTENT = {};'; cat content-mr.js i18n-mr.js i18n-extra.js i18n-extra2.js i18n-sync.js sync.js wisdom-1.js wisdom-2.js wisdom-3.js course-1.js course-2.js course-3.js course-4.js scripts.js voice-map.js; echo '</script>'
+echo '<script>const CONTENT = {};'; cat content-mr.js i18n-mr.js i18n-extra.js i18n-extra2.js i18n-sync.js sync.js wisdom-1.js wisdom-2.js wisdom-3.js course-1.js course-2.js course-3.js course-4.js scripts.js voice-map.js
+  echo ';const EN = { course:'; cat en/course.json; echo ', wisdom:'; cat en/wisdom.json; echo ', scripts:'; cat en/scripts.json; echo ', techniques:'; cat en/techniques.json; echo ', strings:'; cat en/strings.json; echo '}; STR.en = EN.strings;'
+  echo '</script>'
 echo '<script>'; cat app.js; echo '</script>'
 } > sthira.html
 node -e "

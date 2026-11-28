@@ -160,13 +160,31 @@ struct StringTable: Codable {
 
 // MARK: - Loader
 
+/// The app's current language ("mr" or "en"). Kept in sync with AppState.lang by the Store.
+enum AppLang {
+    static var current = "mr"
+    static var isEN: Bool { current == "en" }
+    static var locale: Locale { Locale(identifier: isEN ? "en_IN" : "mr_IN") }
+}
+
 enum Content {
-    static let course: Course = load("course")
-    static let scripts: [String: Script] = load("scripts")
-    static let wisdom: Wisdom = load("wisdom")
-    static let techniques: [Technique] = load("techniques")
-    static let strings: StringTable = load("strings")
+    // Marathi originals + English versions (generated from the web app's src/en overlays).
+    private static let courseMR: Course = load("course")
+    private static let courseEN: Course = load("course-en")
+    private static let scriptsMR: [String: Script] = load("scripts")
+    private static let scriptsEN: [String: Script] = load("scripts-en")
+    private static let wisdomMR: Wisdom = load("wisdom")
+    private static let wisdomEN: Wisdom = load("wisdom-en")
+    private static let techniquesMR: [Technique] = load("techniques")
+    private static let techniquesEN: [Technique] = load("techniques-en")
+    static let stringsMR: StringTable = load("strings")
+    static let stringsEN: StringTable = load("strings-en")
     static let voices: [String: [String: Clip]] = load("voices")
+
+    static var course: Course { AppLang.isEN ? courseEN : courseMR }
+    static var scripts: [String: Script] { AppLang.isEN ? scriptsEN : scriptsMR }
+    static var wisdom: Wisdom { AppLang.isEN ? wisdomEN : wisdomMR }
+    static var techniques: [Technique] { AppLang.isEN ? techniquesEN : techniquesMR }
 
     static let catOrder = ["jeevan", "atma", "karma", "yoga", "arogya", "neeti", "adhyatma"]
     static let srcOrder = ["gita", "veda", "ramayana", "mahabharata", "chanakya", "yoga", "ayurveda"]
@@ -188,8 +206,9 @@ enum Content {
 
 // MARK: - Marathi text helpers
 
-/// Converts Western digits to Devanagari digits (०१२३४५६७८९).
+/// Converts Western digits to Devanagari digits (०१२३४५६७८९) in Marathi; unchanged in English.
 func D(_ value: Any) -> String {
+    if AppLang.isEN { return String(describing: value) }
     let digits: [Character] = ["०", "१", "२", "३", "४", "५", "६", "७", "८", "९"]
     var out = ""
     for ch in String(describing: value) {
@@ -200,12 +219,12 @@ func D(_ value: Any) -> String {
 
 /// Looks up a Marathi UI string and fills {placeholders} (numbers become Devanagari).
 func T(_ key: String, _ args: [String: Any] = [:]) -> String {
-    var s = Content.strings.s[key] ?? key
+    var s = (AppLang.isEN ? Content.stringsEN.s[key] : nil) ?? Content.stringsMR.s[key] ?? key
     for (k, v) in args { s = s.replacingOccurrences(of: "{\(k)}", with: D(v)) }
     return s
 }
 
-func TA(_ key: String) -> [String] { Content.strings.a[key] ?? [] }
+func TA(_ key: String) -> [String] { (AppLang.isEN ? Content.stringsEN.a[key] : nil) ?? Content.stringsMR.a[key] ?? [] }
 
 func clock(_ seconds: Double) -> String {
     let s = max(0, Int(seconds.rounded()))

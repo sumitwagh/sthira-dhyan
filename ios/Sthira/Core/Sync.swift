@@ -106,6 +106,7 @@ enum WebDoc {
         s.tech = str(p["tech"]) ?? s.tech
         s.tod = str(p["tod"]) ?? s.tod
         s.createdAt = date(p["createdAt"])
+        s.lang = str(p["lang"]) == "en" ? "en" : "mr"
         let rem = dict(S["reminder"])
         if rem["on"] != nil { s.reminderOn = bool(rem["on"]) }
         s.reminderTime = str(rem["time"]) ?? s.reminderTime
@@ -160,7 +161,7 @@ enum WebDoc {
         var p = dict(S["profile"])
         p["onboarded"] = s.onboarded; p["name"] = s.name; p["exp"] = s.exp; p["goals"] = s.goals
         p["avail"] = s.avail; p["tech"] = s.tech; p["tod"] = s.tod
-        if p["lang"] == nil { p["lang"] = "mr" }
+        p["lang"] = s.lang
         if let c = s.createdAt { p["createdAt"] = ms(c) }
         S["profile"] = p
         if S["v"] == nil { S["v"] = 1 }
@@ -429,7 +430,7 @@ final class Cloud {
         case .failed: return T("ac_sync_failed")
         default:
             guard let d = lastSync else { return T("ac_never") }
-            return T("ac_last") + " " + d.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(Locale(identifier: "mr_IN")))
+            return T("ac_last") + " " + d.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(AppLang.locale))
         }
     }
 }

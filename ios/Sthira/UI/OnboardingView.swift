@@ -38,6 +38,7 @@ struct OnboardingView: View {
         @Bindable var store = store
         switch steps[step] {
         case "welcome":
+            LanguagePicker()
             Orb().frame(width: 160, height: 160).frame(maxWidth: .infinity)
             Text(T("ob_welcome_title")).font(.display(30))
             Text(T("ob_welcome_body")).foregroundStyle(Color.muted)

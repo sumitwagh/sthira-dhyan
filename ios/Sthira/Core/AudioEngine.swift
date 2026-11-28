@@ -26,6 +26,7 @@ final class AudioEngine {
     var mix = Mix() { didSet { applyMix(fade: 0.2) } }
 
     private let speech = AVSpeechSynthesizer()
+    private let speechDelegate = SpeechDelegate()
     private lazy var bellBuffer: AVAudioPCMBuffer = makeBell()
 
     // MARK: Setup
@@ -35,6 +36,7 @@ final class AudioEngine {
         try? session.setCategory(.playback, mode: .default, options: [])
         try? session.setActive(true)
         guard !configured else { if !engine.isRunning { try? engine.start() }; return }
+        speech.delegate = speechDelegate
         engine.attach(voiceNode); engine.attach(fxNode)
         engine.connect(voiceNode, to: engine.mainMixerNode, format: voiceFormat)
         engine.connect(fxNode, to: engine.mainMixerNode, format: fxFormat)
@@ -145,12 +147,15 @@ final class AudioEngine {
 
     func hasClip(_ text: String, voice: String) -> Bool { clip(text, voice: voice) != nil }
 
+    /// Recorded Marathi narration, or (in English) the device's own voice.
+    func canNarrate(_ text: String, voice: String) -> Bool { AppLang.isEN || hasClip(text, voice: voice) }
+
     func say(_ text: String, voice: String, onEnd: (() -> Void)? = nil) {
         activate()
         guard let c = clip(text, voice: voice), let p = pack(prefix(voice) + c.pack),
               p.format.sampleRate == voiceFormat.sampleRate, p.format.channelCount == 1,
               let seg = segment(p, start: c.start, dur: c.dur) else {
-            speakFallback(text); onEnd?(); return
+            speakFallback(text, onEnd: onEnd); return
         }
         queue.append((seg, onEnd))
         if !voiceNode.isPlaying || !speaking { playNext() }
@@ -179,11 +184,31 @@ final class AudioEngine {
         setDuck(false)
     }
 
-    private func speakFallback(_ text: String) {
+    /// Device text-to-speech: English voice in English mode; Marathi (or Hindi) otherwise.
+    private func speakFallback(_ text: String, onEnd: (() -> Void)?) {
         let u = AVSpeechUtterance(string: text)
-        u.voice = AVSpeechSynthesisVoice(language: "mr-IN") ?? AVSpeechSynthesisVoice(language: "hi-IN")
-        u.rate = AVSpeechUtteranceDefaultSpeechRate * 0.85
+        u.voice = Self.deviceVoice()
+        u.rate = AVSpeechUtteranceDefaultSpeechRate * (AppLang.isEN ? 0.9 : 0.85)
+        if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
+        let gen = generation
+        setDuck(true)
+        speechDelegate.current = ObjectIdentifier(u)
+        speechDelegate.onFinish = { [weak self] in
+            guard let self, self.generation == gen else { return }
+            if self.queue.isEmpty && !self.voiceNode.isPlaying { self.setDuck(false) }
+            onEnd?()
+        }
         speech.speak(u)
+    }
+
+    private static func deviceVoice() -> AVSpeechSynthesisVoice? {
+        let all = AVSpeechSynthesisVoice.speechVoices()
+        let prefs = AppLang.isEN ? ["en-IN", "en-GB", "en-US", "en"] : ["mr-IN", "hi-IN"]
+        for p in prefs {
+            let matches = all.filter { $0.language == p || (p.count == 2 && $0.language.hasPrefix(p)) }
+            if let best = matches.max(by: { $0.quality.rawValue < $1.quality.rawValue }) { return best }
+        }
+        return AVSpeechSynthesisVoice(language: AppLang.isEN ? "en-US" : "hi-IN")
     }
 
     // MARK: Bell & tones
@@ -244,4 +269,21 @@ final class AudioEngine {
     }
 
     func clearNowPlaying() { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
+}
+
+/// Reports when device speech finishes or is cancelled (to restore the music and end narration).
+final class SpeechDelegate: NSObject, AVSpeechSynthesizerDelegate {
+    var onFinish: (@MainActor () -> Void)?
+    var current: ObjectIdentifier?
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { fire(utterance) }
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { fire(utterance) }
+    private func fire(_ u: AVSpeechUtterance) {
+        let id = ObjectIdentifier(u)
+        Task { @MainActor in
+            guard id == self.current else { return }
+            let f = self.onFinish
+            self.onFinish = nil
+            f?()
+        }
+    }
 }

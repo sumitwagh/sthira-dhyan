@@ -22,6 +22,7 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var store = store
         Form {
+            Section(T("ac_title")) { AccountView().padding(.vertical, 6) }
             Section(T("ob_name")) {
                 TextField(T("ob_name_ph"), text: $store.state.name)
             }
@@ -64,7 +65,7 @@ struct SettingsView: View {
             }
 
             Section {
-                Text(T("s_device_note")).font(.ui(14)).foregroundStyle(Color.muted)
+                Text(store.cloud.signedIn ? T("ac_device_cloud") : T("s_device_note")).font(.ui(14)).foregroundStyle(Color.muted)
                 Button(T("s_reset"), role: .destructive) { confirmReset = true }
             } header: { Text(T("s_account")) }
 

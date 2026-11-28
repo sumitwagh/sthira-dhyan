@@ -21,7 +21,7 @@ struct SessionRecord: Codable, Hashable, Identifiable {
 }
 
 struct JournalEntry: Codable, Hashable, Identifiable {
-    var id = UUID()
+    var id = UUID().uuidString
     var at: Date
     var mood: Int?
     var text: String
@@ -57,7 +57,7 @@ extension KeyedDecodingContainer {
     }
 }
 
-struct AppState: Codable {
+struct AppState: Codable, Equatable {
     var onboarded = false
     var name = ""
     var exp = "never"
@@ -87,12 +87,18 @@ struct AppState: Codable {
     var daily: [String: Date] = [:]
     var haptics = true
     var journal: [JournalEntry] = []
+    // sync bookkeeping (shared with the web app)
+    var createdAt: Date?
+    var prefsAt: Date?
+    var resetAt: Date?
+    var journalDeleted: [String: Date] = [:]
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
         case onboarded, name, exp, goals, avail, tech, tod, reminderOn, reminderTime, weekly, planMin, planSince, planDismissed
         case lessons, saved, sessions, lastStep, guidedPos, badges, wisdomRead, wisdomQuiz, wisdomChal, tests, sound, mix, voiceName, daily, haptics, journal
+        case createdAt, prefsAt, resetAt, journalDeleted
     }
 
     init(from decoder: Decoder) throws {
@@ -107,6 +113,8 @@ struct AppState: Codable {
         wisdomRead = c.v(.wisdomRead, d.wisdomRead); wisdomQuiz = c.v(.wisdomQuiz, d.wisdomQuiz); wisdomChal = c.v(.wisdomChal, d.wisdomChal)
         tests = c.v(.tests, d.tests); sound = c.v(.sound, d.sound); mix = c.v(.mix, d.mix); voiceName = c.v(.voiceName, d.voiceName)
         daily = c.v(.daily, d.daily); haptics = c.v(.haptics, d.haptics); journal = c.v(.journal, d.journal)
+        createdAt = c.v(.createdAt, d.createdAt); prefsAt = c.v(.prefsAt, d.prefsAt); resetAt = c.v(.resetAt, d.resetAt)
+        journalDeleted = c.v(.journalDeleted, d.journalDeleted)
     }
 }
 
@@ -149,8 +157,21 @@ struct Badge: Identifiable {
 @MainActor
 @Observable
 final class Store {
-    var state: AppState { didSet { scheduleSave() } }
+    var state: AppState {
+        didSet {
+            scheduleSave()
+            if !applyingRemote {
+                editedAt = Date()
+                UserDefaults.standard.set(editedAt?.timeIntervalSince1970 ?? 0, forKey: "sthira.editedAt")
+                cloud.schedule()
+            }
+        }
+    }
     var toast: String?
+    let cloud: Cloud
+    /// When this device last changed anything (used to decide whose settings win on sync).
+    @ObservationIgnored private(set) var editedAt: Date?
+    @ObservationIgnored private var applyingRemote = false
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     private static var fileURL: URL {
@@ -160,12 +181,30 @@ final class Store {
     }
 
     init() {
+        cloud = Cloud()
         if let data = try? Data(contentsOf: Store.fileURL),
            let s = try? JSONDecoder().decode(AppState.self, from: data) {
             state = s
         } else {
             state = AppState()
         }
+        let e = UserDefaults.standard.double(forKey: "sthira.editedAt")
+        editedAt = e > 0 ? Date(timeIntervalSince1970: e) : nil
+        cloud.store = self
+    }
+
+    /// Replaces local data with the merged copy from a sync, without counting it as a local edit.
+    func applyRemote(_ s: AppState) {
+        applyingRemote = true
+        state = s
+        applyingRemote = false
+        editedAt = s.prefsAt
+        UserDefaults.standard.set(editedAt?.timeIntervalSince1970 ?? 0, forKey: "sthira.editedAt")
+    }
+
+    func deleteJournal(_ id: String) {
+        state.journal.removeAll { $0.id == id }
+        state.journalDeleted[id] = Date()
     }
 
     private func scheduleSave() {
@@ -404,6 +443,8 @@ final class Store {
     // MARK: Reset
 
     func resetAll() {
-        state = AppState()
+        var s = AppState()
+        s.resetAt = Date()
+        state = s
     }
 }

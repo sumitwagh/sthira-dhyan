@@ -1,3 +1,4 @@
 .vercel
 node_modules
 *.wav
+src/sthira.html

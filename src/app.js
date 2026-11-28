@@ -64,8 +64,155 @@ const Store = {
     });
   }
 };
-const save = () => Store.queue("state");
-const saveJ = () => Store.queue("journal");
+const save = () => { S.prefsAt = Date.now(); Store.queue("state"); Cloud.schedule(); };
+const saveJ = () => { Store.queue("journal"); Cloud.schedule(); };
+
+/* ---------- account + sync (Supabase: email/password auth, one row per user) ---------- */
+const SB = { url: "https://fibzdavatlvqdtzwhlhx.supabase.co", key: "sb_publishable_mG3M1Y3ArJoCxCnbFIyQFQ_CKHKpksf" };
+const AUTH_KEY = "sthira.auth";
+const Cloud = {
+  sess: null, busy: false, again: false, timer: null, lastSync: 0, status: "idle",
+  init(){ try { this.sess = JSON.parse(localStorage.getItem(AUTH_KEY) || "null"); this.lastSync = +localStorage.getItem(AUTH_KEY + ".last") || 0; } catch(e){} },
+  keep(){ try { this.sess ? localStorage.setItem(AUTH_KEY, JSON.stringify(this.sess)) : localStorage.removeItem(AUTH_KEY); localStorage.setItem(AUTH_KEY + ".last", String(this.lastSync)); } catch(e){} },
+  get on(){ return !!(this.sess && this.sess.user); },
+  async call(path, { method = "GET", body, token, headers = {} } = {}){
+    let r;
+    try {
+      r = await fetch(SB.url + path, { method, headers: Object.assign({ apikey: SB.key, "Content-Type": "application/json", Authorization: "Bearer " + (token || SB.key) }, headers), body: body ? JSON.stringify(body) : undefined });
+    } catch(e){ const err = new Error("net"); err.code = "network"; throw err; }
+    const txt = await r.text(); let j = null; try { j = txt ? JSON.parse(txt) : null; } catch(e){}
+    if (!r.ok) { const err = new Error((j && (j.msg || j.message || j.error_description)) || ("HTTP " + r.status)); err.status = r.status; err.code = (j && (j.error_code || j.code || j.error)) || ""; throw err; }
+    return j;
+  },
+  adopt(j){
+    if (!j || !j.access_token) return false;
+    this.sess = { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at || Math.floor(Date.now()/1000) + (j.expires_in || 3600), user: { id: j.user.id, email: j.user.email } };
+    this.keep(); return true;
+  },
+  async token(){
+    if (!this.sess) throw Object.assign(new Error("signed out"), { code: "signed_out" });
+    if (this.sess.expires_at - 60 > Date.now()/1000) return this.sess.access_token;
+    try { const j = await this.call("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: this.sess.refresh_token } }); this.adopt(j); return this.sess.access_token; }
+    catch(e){ if (e.status === 400 || e.status === 401) { this.sess = null; this.keep(); toast(t("ac_expired")); render(); } throw e; }
+  },
+  async signIn(email, password){
+    const j = await this.call("/auth/v1/token?grant_type=password", { method: "POST", body: { email, password } });
+    this.adopt(j); await this.sync(true); return "in";
+  },
+  async signUp(email, password){
+    const j = await this.call("/auth/v1/signup?redirect_to=" + encodeURIComponent(location.origin + location.pathname), { method: "POST", body: { email, password } });
+    if (this.adopt(j)) { await this.sync(true); return "in"; }
+    if (j && j.identities && j.identities.length === 0) { const e = new Error("exists"); e.code = "user_already_exists"; throw e; }
+    return "confirm";
+  },
+  async fromLink(){
+    const h = new URLSearchParams((location.hash || "").replace(/^#/, ""));
+    const tok = h.get("access_token"); if (!tok) return null;
+    const type = h.get("type") || "";
+    try { history.replaceState(null, "", location.pathname + location.search); } catch(e){}
+    try {
+      const user = await this.call("/auth/v1/user", { token: tok });
+      this.adopt({ access_token: tok, refresh_token: h.get("refresh_token"), expires_at: +h.get("expires_at") || 0, expires_in: +h.get("expires_in") || 3600, user });
+      return type || "signin";
+    } catch(e){ return null; }
+  },
+  async setPassword(password){ const tok = await this.token(); await this.call("/auth/v1/user", { method: "PUT", token: tok, body: { password } }); },
+  async forgot(email){ await this.call("/auth/v1/recover?redirect_to=" + encodeURIComponent(location.origin + location.pathname), { method: "POST", body: { email } }); },
+  async signOut(){
+    const tok = this.sess && this.sess.access_token; this.sess = null; this.lastSync = 0; this.keep();
+    if (tok) this.call("/auth/v1/logout", { method: "POST", token: tok }).catch(()=>{});
+  },
+  schedule(){ if (!this.on) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.sync(), 2500); },
+  async sync(loud){
+    if (!this.on) return;
+    if (this.busy) { this.again = true; return; }
+    this.busy = true; this.status = "busy"; paintSync();
+    try {
+      const tok = await this.token(); const uid = this.sess.user.id;
+      const rows = await this.call("/rest/v1/sthira_sync?select=state,journal&user_id=eq." + uid, { token: tok });
+      const remote = rows && rows[0] ? { S: rows[0].state, J: rows[0].journal } : null;
+      const local = { S, J };
+      const m = SthiraMerge.merge(local, remote);
+      const changedHere = !SthiraMerge.same(m, local);
+      if (changedHere) { S = normalize(m.S); J = { entries: m.J.entries || [], deleted: m.J.deleted || {} }; Store.writeLocal(); }
+      if (!remote || !SthiraMerge.same(m, remote)) {
+        await this.call("/rest/v1/sthira_sync?on_conflict=user_id", { method: "POST", token: tok, headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: { user_id: uid, state: S, journal: J, device: "web" } });
+      }
+      this.lastSync = Date.now(); this.keep(); this.status = "ok";
+      if (changedHere) render(); else paintSync();
+      if (loud) toast(t(changedHere ? "ac_welcome_back" : "ac_synced"));
+    } catch(e){
+      this.status = "err"; paintSync();
+      if (loud || e.code === "network") { if (e.code !== "signed_out") toast(e.code === "network" ? t("ac_err_net") : t("sync_err")); }
+    } finally {
+      this.busy = false;
+      if (this.again) { this.again = false; this.schedule(); }
+    }
+  }
+};
+function syncLine(){
+  if (!Cloud.on) return "";
+  if (Cloud.status === "busy") return t("ac_syncing");
+  if (Cloud.status === "err") return t("ac_sync_failed");
+  return Cloud.lastSync ? t("ac_last") + " " + new Date(Cloud.lastSync).toLocaleString("mr-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : t("ac_never");
+}
+function paintSync(){ const el = document.getElementById("sync-line"); if (el) el.textContent = syncLine(); }
+function authErr(e){
+  const c = e.code || "";
+  if (c === "network") return t("ac_err_net");
+  if (c === "invalid_credentials" || c === "invalid_grant") return t("ac_err_cred");
+  if (c === "user_already_exists" || c === "email_exists") return t("ac_err_exists");
+  if (c === "weak_password") return t("ac_err_weak");
+  if (c === "email_not_confirmed") return t("ac_err_confirm");
+  if (c === "over_email_send_rate_limit" || e.status === 429) return t("ac_err_rate");
+  if (c === "email_address_invalid" || c === "validation_failed") return t("ac_err_email");
+  return t("ac_err") + " " + e.message;
+}
+function accountPanel(compact){
+  const a = ui.auth || (ui.auth = { mode: "in", msg: "", ok: false, busy: false, email: "" });
+  if (Cloud.on && ui.recovery) return `<form class="stack" id="pw-form"><p class="small">${t("ac_set_pass_sub")}</p>
+    <label class="field">${t("ac_new_pass")}<input type="password" id="pw-new" autocomplete="new-password" minlength="6" required></label>
+    ${a.msg ? `<p class="small" role="status" style="color:var(--warn, #a66a2c)">${esc(a.msg)}</p>` : ""}
+    <div class="row"><button class="btn primary small" type="submit">${t("ac_set_pass")}</button></div></form>`;
+  if (Cloud.on) return `<div class="stack"><p class="small">${t("ac_signed_as")} <b>${esc(Cloud.sess.user.email)}</b></p>
+    <p class="xs muted" id="sync-line">${esc(syncLine())}</p>
+    <div class="row"><button class="btn small" data-act="ac-sync">${t("ac_sync_now")}</button><button class="btn ghost small" data-act="ac-out">${t("ac_out")}</button></div>
+    <p class="xs muted">${t("ac_out_note")}</p></div>`;
+  return `<form class="stack" id="ac-form" novalidate>
+    ${compact ? "" : `<p class="small muted">${t("ac_sub")}</p>`}
+    <label class="field">${t("ac_email")}<input type="email" id="ac-email" autocomplete="email" inputmode="email" value="${esc(a.email)}" required></label>
+    <label class="field">${t("ac_pass")}<input type="password" id="ac-pass" autocomplete="${a.mode === "up" ? "new-password" : "current-password"}" minlength="6" required></label>
+    ${a.msg ? `<p class="small" role="status" style="color:${a.ok ? "var(--sage-deep, var(--sage))" : "var(--warn, #a66a2c)"}">${esc(a.msg)}</p>` : ""}
+    <div class="row"><button class="btn primary small" type="submit" ${a.busy ? "disabled" : ""}>${a.busy ? t("ac_wait") : (a.mode === "up" ? t("ac_signup") : t("ac_signin"))}</button>
+    <button class="btn ghost small" type="button" data-act="ac-mode">${a.mode === "up" ? t("ac_to_in") : t("ac_to_up")}</button></div>
+    ${a.mode === "in" ? `<button class="btn ghost small" type="button" data-act="ac-forgot" style="align-self:flex-start">${t("ac_forgot")}</button>` : ""}
+  </form>`;
+}
+function bindAccount(){
+  const pw = $("#pw-form");
+  if (pw) pw.addEventListener("submit", async e => {
+    e.preventDefault(); const v = $("#pw-new").value || "";
+    if (v.length < 6) { ui.auth.msg = t("ac_err_weak"); render(); return; }
+    try { await Cloud.setPassword(v); ui.recovery = false; ui.auth.msg = ""; toast(t("ac_pass_changed")); }
+    catch(err){ ui.auth.msg = authErr(err); }
+    render();
+  });
+  const f = $("#ac-form"); if (!f) return;
+  f.addEventListener("submit", async e => {
+    e.preventDefault();
+    const a = ui.auth; const email = ($("#ac-email").value || "").trim(), pass = $("#ac-pass").value || "";
+    a.email = email; if (!S.profile.onboarded) ui.obAuth = true;
+    if (!email || !pass) { a.msg = t("ac_need_email"); a.ok = false; render(); return; }
+    if (a.mode === "up" && pass.length < 6) { a.msg = t("ac_err_weak"); a.ok = false; render(); return; }
+    a.busy = true; a.msg = ""; render();
+    try {
+      const r = a.mode === "up" ? await Cloud.signUp(email, pass) : await Cloud.signIn(email, pass);
+      if (r === "confirm") { a.msg = t("ac_confirm"); a.ok = true; a.mode = "in"; }
+      else { a.msg = ""; if (!S.profile.onboarded && Cloud.on) { /* new account from onboarding: keep going */ } }
+    } catch(err){ a.msg = authErr(err); a.ok = false; }
+    a.busy = false; render();
+  });
+}
 function normalize(s){ const d = DEFAULT(); const o = Object.assign(d, s || {}); o.profile = Object.assign(DEFAULT().profile, (s||{}).profile||{}); o.plan = Object.assign(DEFAULT().plan, (s||{}).plan||{}); o.reminder = Object.assign(DEFAULT().reminder, (s||{}).reminder||{}); o.wisdom = Object.assign(DEFAULT().wisdom, (s||{}).wisdom||{}); o.profile.lang = "mr"; o.sound = Object.assign(DEFAULT().sound, (s||{}).sound||{}); o.mix = Object.assign(DEFAULT().mix, (s||{}).mix||{});
   if (!(s||{}).cv) { const MAP = { l1:"1.1", l2:"1.3", l3:"1.4", l4:"1.5", l5:"1.6", l6:"1.2" }; Object.entries(MAP).forEach(([a,b]) => { if (o.lessons[a] && o.lessons[a].done) o.lessons[b] = Object.assign({ quiz:true }, o.lessons[a]); }); ["l1","l2","l3","l4","l5","l6","l7","l8","l9"].forEach(k => delete o.lessons[k]); o.lastPos = null; o.saved = (o.saved||[]).filter(x=>!/^l\d$/.test(x)); o.cv = 2; }
   return o; }
@@ -446,7 +593,8 @@ function renderOnboarding(){
   const step = OB_STEPS[ui.ob]; const p = S.profile; let body = ""; let canNext = true;
   const prog = `<div class="ob-prog">${OB_STEPS.map((s,i)=>`<i class="${i<=ui.ob?"on":""}"></i>`).join("")}</div>`;
   if (step==="lang") { body = `<h1>${t("ob_lang_title")}</h1><p class="muted">${t("ob_lang_sub")}</p><div class="langs">${["en","mr","hi"].map(l=>`<button class="card-opt" data-act="ob-lang" data-arg="${l}" aria-pressed="${L()===l}">${STR[l]["lang_"+l]}<span class="small muted" style="font-family:var(--f-body)">${STR[l].tagline}</span></button>`).join("")}</div>`; }
-  if (step==="welcome") body = `<div class="ob-orb">${orb()}</div><h1>${t("ob_welcome_title")}</h1><p class="muted">${t("ob_welcome_body")}</p><label class="field">${t("ob_name")}<input type="text" id="ob-name" value="${esc(p.name||Store.name)}" placeholder="${esc(t("ob_name_ph"))}" autocomplete="given-name"></label>`;
+  if (step==="welcome") body = `<div class="ob-orb">${orb()}</div><h1>${t("ob_welcome_title")}</h1><p class="muted">${t("ob_welcome_body")}</p><label class="field">${t("ob_name")}<input type="text" id="ob-name" value="${esc(p.name||Store.name)}" placeholder="${esc(t("ob_name_ph"))}" autocomplete="given-name"></label>
+    <details class="panel" ${ui.obAuth?"open":""} id="ob-auth"><summary class="small" style="cursor:pointer">${t("ac_ob")}</summary><div style="margin-top:12px">${accountPanel(true)}</div></details>`;
   if (step==="exp") body = `<h1>${t("ob_exp_title")}</h1><div class="stack">${["never","some","regular"].map(e=>`<button class="card-opt" data-act="ob-set" data-k="exp" data-arg="${e}" aria-pressed="${p.exp===e}"><b>${t("exp_"+e)}</b><span class="small muted">${t("exp_"+e+"_d")}</span></button>`).join("")}</div>`;
   if (step==="goals") { body = `<h1>${t("ob_goals_title")}</h1><p class="muted">${t("ob_goals_sub")}</p><div class="pick">${["relax","focus","emotion","aware","sleep","spirit","wisdom"].map(g=>`<button class="opt" data-act="ob-goal" data-arg="${g}" aria-pressed="${p.goals.includes(g)}">${t("goal_"+g)}</button>`).join("")}</div>`; canNext = p.goals.length>0; }
   if (step==="time") body = `<h1>${t("ob_time_title")}</h1><p class="muted">${t("ob_time_sub")}</p><div class="pick">${[5,10,15,20,30,45].map(m=>`<button class="opt num" data-act="ob-set" data-k="avail" data-arg="${m}" aria-pressed="${p.avail===m}">${t("min_short",{n:m})}</button>`).join("")}</div>`;
@@ -457,7 +605,7 @@ function renderOnboarding(){
   const nextLabel = step==="safety" ? t("ob_safety_ack") : step==="ready" ? t("start") : t("next");
   return `<div class="ob"><div class="ob-inner">${prog}<div class="ob-body">${body}</div><div class="ob-foot">${ui.ob>0?`<button class="btn ghost" data-act="ob-back">${t("back")}</button>`:"<span></span>"}<button class="btn primary" data-act="ob-next" ${canNext?"":"disabled"}>${nextLabel}</button></div></div></div>`;
 }
-function bindOb(){ const n = $("#ob-name"); if (n) n.addEventListener("input", e=>{ S.profile.name = e.target.value.slice(0,40); }); const tm = $("#ob-time"); if (tm) tm.addEventListener("change", e=>{ S.reminder.time = e.target.value || "07:00"; }); }
+function bindOb(){ bindAccount(); const n = $("#ob-name"); if (n) n.addEventListener("input", e=>{ S.profile.name = e.target.value.slice(0,40); }); const tm = $("#ob-time"); if (tm) tm.addEventListener("change", e=>{ S.reminder.time = e.target.value || "07:00"; }); }
 
 /* ---------- today ---------- */
 function greeting(){ const h = new Date().getHours(); return h<12 ? t("greet_morning") : h<17 ? t("greet_afternoon") : t("greet_evening"); }
@@ -790,6 +938,7 @@ function vProgressWisdom(){
 function vSettings(){
   const p = S.profile;
   return `${topbar(t("settings_title"))}
+  <section class="section"><h3>${t("ac_title")}</h3>${accountPanel(false)}</section>
   <section class="section"><h3>${t("s_voice")}</h3><p class="small muted">${t("s_voice_sub")}</p><div class="pick">${["female","male"].map(v=>`<button class="opt" data-act="set-voice" data-arg="${v}" aria-pressed="${(S.voiceName||"female")===v}">${t("v_"+v)}</button>`).join("")}</div></section>
   <section class="section"><h3>${t("snd_title")}</h3>${soundPicker("st")}</section>
   <section class="section"><h3>${t("s_theme")}</h3><div class="pick">${["system","light","dark"].map(x=>`<button class="opt" data-act="set-theme" data-arg="${x}" aria-pressed="${S.theme===x}">${t("th_"+x)}</button>`).join("")}</div></section>
@@ -800,12 +949,13 @@ function vSettings(){
   <section class="section"><h3>${t("s_goals")}</h3><div class="pick">${["relax","focus","emotion","aware","sleep","spirit","wisdom"].map(g=>`<button class="opt" data-act="set-goal" data-arg="${g}" aria-pressed="${p.goals.includes(g)}">${t("goal_"+g)}</button>`).join("")}</div>
    <label class="field">${t("ob_name")}<input type="text" id="set-name" value="${esc(p.name)}" placeholder="${esc(t("ob_name_ph"))}"></label></section>
   <section class="panel stack"><h3>${t("s_safety")}</h3><ul style="margin:0;padding-left:1.2em" class="stack small">${t("safety_full").map(x=>`<li>${esc(x)}</li>`).join("")}</ul></section>
-  <section class="section"><h3>${t("s_account")}</h3><p class="small muted">${Store.mode==="cloud"?esc(t("s_cloud",{name:Store.name?" · "+Store.name:""})):esc(t("s_local"))}</p>
+  <section class="section"><h3>${t("s_account")}</h3><p class="small muted">${Cloud.on?esc(t("ac_device_cloud")):Store.mode==="cloud"?esc(t("s_cloud",{name:Store.name?" · "+Store.name:""})):esc(t("s_local"))}</p>
    ${ui.confirm==="reset"?`<div class="suggest"><p class="small">${t("s_reset_q")}</p><div class="row"><button class="btn small" data-act="reset-yes">${t("s_reset_yes")}</button><button class="btn ghost small" data-act="reset-no">${t("cancel")}</button></div></div>`:`<div><button class="btn ghost" data-act="reset">${t("s_reset")}</button></div>`}</section>`;
 }
 
 /* ---------- after render bindings (inputs) ---------- */
 function afterRender(){
+  bindAccount();
   bindMixers(document.getElementById("app"));
   const wq = $("#w-q"); if (wq) wq.addEventListener("input", e=>{ ui.wQ = e.target.value; const pos = e.target.selectionStart; render(); const n=$("#w-q"); if(n){ n.focus(); try{n.setSelectionRange(pos,pos);}catch(_){} } });
   const q = $("#tech-q"); if (q) q.addEventListener("input", e=>{ ui.techQ = e.target.value; const pos = e.target.selectionStart; render(); const n=$("#tech-q"); if(n){ n.focus(); try{n.setSelectionRange(pos,pos);}catch(_){} } });
@@ -998,7 +1148,12 @@ document.addEventListener("click", e => {
     case "jsave": { const txt = (($("#j-text")||{}).value||"").trim(); const mood = (ui.jDraft||{}).mood||0; if (!txt && !mood) break; J.entries.push({ id:uid(), at:Date.now(), mood:mood||null, text:txt.slice(0,4000) }); ui.jDraft = null; saveJ(); checkBadges(); toast(t("saved_toast")); render(); break; }
     case "jdel": ui.confirm = arg; render(); break;
     case "jdel-no": case "reset-no": ui.confirm = null; render(); break;
-    case "jdel-yes": J.entries = J.entries.filter(x=>x.id!==arg); ui.confirm = null; saveJ(); render(); break;
+    case "jdel-yes": J.entries = J.entries.filter(x=>x.id!==arg); (J.deleted = J.deleted || {})[arg] = Date.now(); ui.confirm = null; saveJ(); render(); break;
+    case "ac-mode": ui.auth.mode = ui.auth.mode === "up" ? "in" : "up"; ui.auth.msg = ""; ui.auth.email = (($("#ac-email")||{}).value||"").trim(); if (!S.profile.onboarded) ui.obAuth = true; render(); break;
+    case "ac-forgot": { const em = (($("#ac-email")||{}).value||"").trim(); ui.auth.email = em; if (!em) { ui.auth.msg = t("ac_need_email_only"); ui.auth.ok = false; render(); break; }
+      Cloud.forgot(em).then(()=>{ ui.auth.msg = t("ac_forgot_sent"); ui.auth.ok = true; }).catch(e=>{ ui.auth.msg = authErr(e); ui.auth.ok = false; }).then(()=>{ if (!S.profile.onboarded) ui.obAuth = true; render(); }); break; }
+    case "ac-sync": Cloud.sync(true); break;
+    case "ac-out": Cloud.signOut().then(()=>{ ui.auth = null; toast(t("ac_out_done")); render(); }); break;
     case "plan-accept": { const s = planSuggestion(); if (s) { S.plan.min = s.b; S.plan.since = Date.now(); save(); render(); } break; }
     case "plan-stay": S.plan.dismissedAt = Date.now(); S.plan.since = Date.now(); save(); render(); break;
     case "set-lang": S.profile.lang = arg; save(); render(); break;
@@ -1008,7 +1163,7 @@ document.addEventListener("click", e => {
     case "set-plan": S.plan.min = +arg; S.plan.since = Date.now(); save(); render(); break;
     case "set-goal": { const g = S.profile.goals; const i = g.indexOf(arg); i>=0 ? g.splice(i,1) : g.push(arg); save(); render(); break; }
     case "reset": ui.confirm = "reset"; render(); break;
-    case "reset-yes": { const lang = S.profile.lang; S = DEFAULT(); S.profile.lang = lang; J = { entries:[] }; ui.confirm = null; ui.ob = 0; save(); saveJ(); render(); break; }
+    case "reset-yes": { const lang = S.profile.lang; S = DEFAULT(); S.profile.lang = lang; S.resetAt = Date.now(); J = { entries:[], deleted:{} }; ui.confirm = null; ui.ob = 0; save(); saveJ(); render(); break; }
   }
 });
 document.addEventListener("keydown", e => { if (e.key===" " && P.on && e.target===document.body) { e.preventDefault(); P.playing ? plPause() : plPlay(); } if (e.key==="Escape" && $("#ov")) { if (P.on) plEnd(); else if (T.on) tmEnd(); } });
@@ -1021,6 +1176,9 @@ setInterval(() => { if (!S.profile.onboarded || !S.reminder.on) return; const no
 async function boot(){
   hostTheme = document.documentElement.getAttribute("data-theme");
   Voice.init();
+  Cloud.init();
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") Cloud.sync(); });
+  window.addEventListener("online", () => Cloud.sync());
   const local = Store.readLocal();
   if (local) { S = normalize(local.S); J = local.J && local.J.entries ? local.J : { entries:[] }; }
   const showSplash = !local;
@@ -1040,6 +1198,9 @@ async function boot(){
   };
   if (quick === "wait") { render(); connecting.then(ok => { if (ok) finish(); }); }
   else await finish();
+  const link = await Cloud.fromLink();
+  if (link === "recovery") { ui.recovery = true; if (S.profile.onboarded) ui.view = "settings"; else ui.obAuth = true; render(); }
+  if (Cloud.on) Cloud.sync(!!link && link !== "recovery");
 }
 window.__sthira = { Audio, P, openGuided, plSeek, plEnd, get S(){ return S; } };
 boot();

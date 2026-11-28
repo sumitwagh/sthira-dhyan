@@ -46,6 +46,9 @@ struct OnboardingView: View {
                 .textFieldStyle(.plain).padding(12)
                 .background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.line))
+            DisclosureGroup(T("ac_ob")) { AccountView(compact: true).padding(.top, 10) }
+                .font(.ui(15, .medium)).tint(Color.sageDeep)
+                .padding(14).background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
         case "exp":
             Text(T("ob_exp_title")).font(.display(28))
             ForEach(["never", "some", "regular"], id: \.self) { e in
@@ -121,6 +124,7 @@ struct OnboardingView: View {
         if s == "safety" { store.planInit() }
         if step < steps.count - 1 { withAnimation { step += 1 }; return }
         store.state.onboarded = true
+        if store.state.createdAt == nil { store.state.createdAt = Date() }
         Task {
             if await Reminders.requestPermission() {
                 Reminders.schedule(on: store.state.reminderOn, time: store.state.reminderTime)

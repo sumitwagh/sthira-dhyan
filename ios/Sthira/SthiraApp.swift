@@ -4,10 +4,13 @@ import SwiftUI
 struct SthiraApp: App {
     @State private var store = Store()
     @State private var router = Router()
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
             RootView()
+                .task { await store.cloud.sync() }
+                .onChange(of: phase) { _, p in if p == .active { Task { await store.cloud.sync() } } }
                 .environment(store)
                 .environment(router)
                 .tint(Color.sage)

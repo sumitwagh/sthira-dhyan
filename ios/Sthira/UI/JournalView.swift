@@ -40,7 +40,7 @@ struct JournalView: View {
         .sheet(isPresented: $composing) { NavigationStack { JournalComposer(prefill: "") } }
         .confirmationDialog(T("confirm_delete"), isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), titleVisibility: .visible) {
             Button(T("yes_delete"), role: .destructive) {
-                if let d = confirmDelete { store.state.journal.removeAll { $0.id == d.id } }
+                if let d = confirmDelete { store.deleteJournal(d.id) }
                 confirmDelete = nil
             }
             Button(T("cancel"), role: .cancel) { confirmDelete = nil }

@@ -223,7 +223,7 @@ function bindAccount(){
   f.addEventListener("submit", async e => {
     e.preventDefault();
     const a = ui.auth; const email = ($("#ac-email").value || "").trim(), pass = $("#ac-pass").value || "";
-    a.email = email; if (!S.profile.onboarded) ui.obAuth = true;
+    a.email = email;
     if (!email || !pass) { a.msg = t("ac_need_email"); a.ok = false; render(); return; }
     if (a.mode === "up" && pass.length < 6) { a.msg = t("ac_err_weak"); a.ok = false; render(); return; }
     a.busy = true; a.msg = ""; render();
@@ -598,6 +598,7 @@ const NAV = ["today","learn","wisdom","practice","journal","progress"];
 function render(){
   applyLang(); applyTheme();
   const root = $("#app");
+  if (!Cloud.on || ui.recovery) { root.innerHTML = renderGate(); bindAccount(); return; }
   if (!S.profile.onboarded) { root.innerHTML = renderOnboarding(); bindOb(); return; }
   const tabs = v => NAV.map(n => `<button class="tab" data-act="nav" data-arg="${n}" ${ui.view===n?'aria-current="page"':""}>${ic(n)}<span>${t("nav_"+n)}</span></button>`).join("");
   const view = ui.view==="lesson" ? "learn" : (ui.view==="wlesson"||ui.view==="wtest") ? "wisdom" : ui.view;
@@ -613,14 +614,24 @@ function renderView(){
 }
 
 const LANG_PICK = () => `<div class="pick" role="group" aria-label="Language / भाषा">${["mr","en"].map(l=>`<button class="opt" data-act="set-lang" data-arg="${l}" aria-pressed="${L()===l}" lang="${l}">${l==="en"?"English":"मराठी"}</button>`).join("")}</div>`;
+/* ---------- sign-in gate (shown before anything else) ---------- */
+function renderGate(){
+  const a = ui.auth || (ui.auth = { mode: "in", msg: "", ok: false, busy: false, email: "" });
+  const title = ui.recovery ? t("ac_set_pass") : a.mode === "up" ? t("gate_up_title") : t("gate_in_title");
+  return `<div class="ob gate"><div class="ob-inner">${LANG_PICK()}
+    <div class="gate-brand"><div class="ob-orb gate-orb">${orb()}</div><p class="eyebrow">${t("app")} · ${esc(t("tagline"))}</p></div>
+    <div class="stack"><h1>${title}</h1>${ui.recovery ? "" : `<p class="muted">${t("gate_sub")}</p>`}</div>
+    <section class="panel">${accountPanel(true)}</section>
+    <p class="xs muted">${t("gate_note")}</p></div></div>`;
+}
+
 /* ---------- onboarding ---------- */
 const OB_STEPS = ["welcome","exp","goals","time","tech","tod","safety","ready"];
 function renderOnboarding(){
   const step = OB_STEPS[ui.ob]; const p = S.profile; let body = ""; let canNext = true;
   const prog = `<div class="ob-prog">${OB_STEPS.map((s,i)=>`<i class="${i<=ui.ob?"on":""}"></i>`).join("")}</div>`;
   if (step==="lang") { body = `<h1>${t("ob_lang_title")}</h1><p class="muted">${t("ob_lang_sub")}</p><div class="langs">${["en","mr","hi"].map(l=>`<button class="card-opt" data-act="ob-lang" data-arg="${l}" aria-pressed="${L()===l}">${STR[l]["lang_"+l]}<span class="small muted" style="font-family:var(--f-body)">${STR[l].tagline}</span></button>`).join("")}</div>`; }
-  if (step==="welcome") body = `${LANG_PICK()}<div class="ob-orb">${orb()}</div><h1>${t("ob_welcome_title")}</h1><p class="muted">${t("ob_welcome_body")}</p><label class="field">${t("ob_name")}<input type="text" id="ob-name" value="${esc(p.name||Store.name)}" placeholder="${esc(t("ob_name_ph"))}" autocomplete="given-name"></label>
-    <details class="panel" ${ui.obAuth?"open":""} id="ob-auth"><summary class="small" style="cursor:pointer">${t("ac_ob")}</summary><div style="margin-top:12px">${accountPanel(true)}</div></details>`;
+  if (step==="welcome") body = `${LANG_PICK()}<div class="ob-orb">${orb()}</div><h1>${t("ob_welcome_title")}</h1><p class="muted">${t("ob_welcome_body")}</p><label class="field">${t("ob_name")}<input type="text" id="ob-name" value="${esc(p.name||Store.name)}" placeholder="${esc(t("ob_name_ph"))}" autocomplete="given-name"></label>`;
   if (step==="exp") body = `<h1>${t("ob_exp_title")}</h1><div class="stack">${["never","some","regular"].map(e=>`<button class="card-opt" data-act="ob-set" data-k="exp" data-arg="${e}" aria-pressed="${p.exp===e}"><b>${t("exp_"+e)}</b><span class="small muted">${t("exp_"+e+"_d")}</span></button>`).join("")}</div>`;
   if (step==="goals") { body = `<h1>${t("ob_goals_title")}</h1><p class="muted">${t("ob_goals_sub")}</p><div class="pick">${["relax","focus","emotion","aware","sleep","spirit","wisdom"].map(g=>`<button class="opt" data-act="ob-goal" data-arg="${g}" aria-pressed="${p.goals.includes(g)}">${t("goal_"+g)}</button>`).join("")}</div>`; canNext = p.goals.length>0; }
   if (step==="time") body = `<h1>${t("ob_time_title")}</h1><p class="muted">${t("ob_time_sub")}</p><div class="pick">${[5,10,15,20,30,45].map(m=>`<button class="opt num" data-act="ob-set" data-k="avail" data-arg="${m}" aria-pressed="${p.avail===m}">${t("min_short",{n:m})}</button>`).join("")}</div>`;
@@ -1177,11 +1188,15 @@ document.addEventListener("click", e => {
     case "jdel": ui.confirm = arg; render(); break;
     case "jdel-no": case "reset-no": ui.confirm = null; render(); break;
     case "jdel-yes": J.entries = J.entries.filter(x=>x.id!==arg); (J.deleted = J.deleted || {})[arg] = Date.now(); ui.confirm = null; saveJ(); render(); break;
-    case "ac-mode": ui.auth.mode = ui.auth.mode === "up" ? "in" : "up"; ui.auth.msg = ""; ui.auth.email = (($("#ac-email")||{}).value||"").trim(); if (!S.profile.onboarded) ui.obAuth = true; render(); break;
+    case "ac-mode": ui.auth.mode = ui.auth.mode === "up" ? "in" : "up"; ui.auth.msg = ""; ui.auth.email = (($("#ac-email")||{}).value||"").trim(); render(); break;
     case "ac-forgot": { const em = (($("#ac-email")||{}).value||"").trim(); ui.auth.email = em; if (!em) { ui.auth.msg = t("ac_need_email_only"); ui.auth.ok = false; render(); break; }
-      Cloud.forgot(em).then(()=>{ ui.auth.msg = t("ac_forgot_sent"); ui.auth.ok = true; }).catch(e=>{ ui.auth.msg = authErr(e); ui.auth.ok = false; }).then(()=>{ if (!S.profile.onboarded) ui.obAuth = true; render(); }); break; }
+      Cloud.forgot(em).then(()=>{ ui.auth.msg = t("ac_forgot_sent"); ui.auth.ok = true; }).catch(e=>{ ui.auth.msg = authErr(e); ui.auth.ok = false; }).then(()=>{ render(); }); break; }
     case "ac-sync": Cloud.sync(true); break;
-    case "ac-out": Cloud.signOut().then(()=>{ ui.auth = null; toast(t("ac_out_done")); render(); }); break;
+    case "ac-out": { b.disabled = true; const lang = L();
+      Cloud.sync().catch(()=>{}).then(() => Cloud.signOut()).then(() => {
+        S = DEFAULT(); S.profile.lang = lang; J = { entries:[], deleted:{} }; Store.writeLocal();
+        ui.auth = null; ui.view = "today"; ui.ob = 0; ui.confirm = null; toast(t("ac_out_done")); render(); window.scrollTo(0,0); });
+      break; }
     case "plan-accept": { const s = planSuggestion(); if (s) { S.plan.min = s.b; S.plan.since = Date.now(); save(); render(); } break; }
     case "plan-stay": S.plan.dismissedAt = Date.now(); S.plan.since = Date.now(); save(); render(); break;
     case "set-lang": S.profile.lang = arg; save(); render(); break;
@@ -1227,7 +1242,7 @@ async function boot(){
   if (quick === "wait") { render(); connecting.then(ok => { if (ok) finish(); }); }
   else await finish();
   const link = await Cloud.fromLink();
-  if (link === "recovery") { ui.recovery = true; if (S.profile.onboarded) ui.view = "settings"; else ui.obAuth = true; render(); }
+  if (link === "recovery") { ui.recovery = true; render(); }
   if (Cloud.on) Cloud.sync(!!link && link !== "recovery");
 }
 window.__sthira = { Audio, P, openGuided, plSeek, plEnd, get S(){ return S; } };

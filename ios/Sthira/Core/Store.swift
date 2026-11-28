@@ -206,6 +206,13 @@ final class Store {
         UserDefaults.standard.set(editedAt?.timeIntervalSince1970 ?? 0, forKey: "sthira.editedAt")
     }
 
+    /// After signing out: remove this account's data from the device (it stays in the cloud).
+    func clearDeviceData() {
+        var s = AppState()
+        s.lang = state.lang
+        applyRemote(s)
+    }
+
     func deleteJournal(_ id: String) {
         state.journal.removeAll { $0.id == id }
         state.journalDeleted[id] = Date()

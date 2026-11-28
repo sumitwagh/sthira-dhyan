@@ -369,3 +369,5 @@ details.about summary{cursor:pointer;min-height:40px;display:flex;align-items:ce
 .player-ov .player-orb{width:min(52vw,260px)}
 .btn.narr{min-height:40px}
 @media (max-width:420px){.sliders{grid-template-columns:1fr}}
+
+.gate .ob-inner{justify-content:center;gap:20px}.gate-brand{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}.gate .gate-orb{width:120px;height:120px;margin:0}.gate h1{margin:0}

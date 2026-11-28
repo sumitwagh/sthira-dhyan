@@ -526,7 +526,7 @@
 "ac_sync_failed": "The last sync failed. Your progress is safe here; it will try again.",
 "ac_out": "Sign out",
 "ac_out_done": "Signed out",
-"ac_out_note": "Signing out keeps your progress on this device.",
+"ac_out_note": "Before signing out, your progress is saved to your account and then removed from this device. Sign in again to bring it back.",
 "ac_device_cloud": "Progress is saved on this device and in your account.",
 "ac_err": "Something went wrong:",
 "ac_err_cred": "The email or password is incorrect.",
@@ -549,5 +549,9 @@
 "s_reminder_note_ios": "A gentle notification arrives every day at this time. If notifications are off, allow them for Sthira in iPhone Settings.",
 "s_device_note": "All your information — progress, journal, settings — is stored only on this iPhone. Nothing is sent to a server.",
 "about_title": "About this app",
-"about_voice": "Marathi narration was made with AI4Bharat Indic-TTS (MIT licence), a synthetic voice rather than a human narrator. In English the guidance is read by your device's built-in voice. Music and nature sounds are generated inside the app, so they are copyright-free."
+"about_voice": "Marathi narration was made with AI4Bharat Indic-TTS (MIT licence), a synthetic voice rather than a human narrator. In English the guidance is read by your device's built-in voice. Music and nature sounds are generated inside the app, so they are copyright-free.",
+"gate_in_title": "Welcome back",
+"gate_up_title": "Create your account",
+"gate_sub": "Sign in to keep your progress, journal and settings safe, and the same on the website and the iPhone app.",
+"gate_note": "Your information is linked only to your account and is never shown to anyone else."
 }

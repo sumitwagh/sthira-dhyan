@@ -47,9 +47,6 @@ struct OnboardingView: View {
                 .textFieldStyle(.plain).padding(12)
                 .background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.line))
-            DisclosureGroup(T("ac_ob")) { AccountView(compact: true).padding(.top, 10) }
-                .font(.ui(15, .medium)).tint(Color.sageDeep)
-                .padding(14).background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
         case "exp":
             Text(T("ob_exp_title")).font(.display(28))
             ForEach(["never", "some", "regular"], id: \.self) { e in

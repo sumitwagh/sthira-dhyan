@@ -375,6 +375,8 @@ details.about summary{cursor:pointer;min-height:40px;display:flex;align-items:ce
 .player-ov .player-orb{width:min(52vw,260px)}
 .btn.narr{min-height:40px}
 @media (max-width:420px){.sliders{grid-template-columns:1fr}}
+
+.gate .ob-inner{justify-content:center;gap:20px}.gate-brand{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}.gate .gate-orb{width:120px;height:120px;margin:0}.gate h1{margin:0}
 </style>
 <div id="app"></div><div class="toasts" id="toasts" aria-live="polite"></div>
 <script>const CONTENT = {};
@@ -664,7 +666,7 @@ Object.assign(STR.mr, {
   ac_sync_failed: "शेवटचे सिंक अयशस्वी झाले. प्रगती इथे सुरक्षित आहे; पुन्हा प्रयत्न होईल.",
   ac_out: "साइन आउट",
   ac_out_done: "साइन आउट झाले",
-  ac_out_note: "साइन आउट केल्यावरही या डिव्हाइसवरील प्रगती इथेच राहते.",
+  ac_out_note: "साइन आउट करण्यापूर्वी तुमची प्रगती खात्यात जतन होते, आणि मग या डिव्हाइसवरून काढली जाते. पुन्हा साइन इन केल्यावर ती परत येईल.",
   ac_device_cloud: "प्रगती या डिव्हाइसवर आणि तुमच्या खात्यात जतन होते.",
   ac_err: "काहीतरी चुकले:",
   ac_err_cred: "ईमेल किंवा पासवर्ड चुकीचा आहे.",
@@ -682,6 +684,10 @@ Object.assign(STR.mr, {
   ac_pass_changed: "नवीन पासवर्ड जतन झाला",
   doc_title: "स्थिर ध्यान-ज्ञान",
   s_lang_note: "संपूर्ण ॲप बदलते, धडे आणि मार्गदर्शित सत्रांसह. संस्कृत श्लोक संस्कृतमध्येच राहतात.",
+  gate_in_title: "पुन्हा स्वागत",
+  gate_up_title: "तुमचे खाते तयार करा",
+  gate_sub: "तुमची प्रगती, जर्नल आणि सेटिंग्ज सुरक्षित ठेवण्यासाठी आणि वेबसाइट व iPhone ॲपवर सारखी ठेवण्यासाठी साइन इन करा.",
+  gate_note: "तुमची माहिती फक्त तुमच्या खात्याशी जोडलेली असते; ती कोणालाही दाखवली जात नाही.",
   ac_expired: "सत्र संपले. कृपया पुन्हा साइन इन करा."
 });
 /* Sthira sync: merges two copies of the user's data (this device + cloud) without losing anything.
@@ -2446,7 +2452,7 @@ const VOICE_MAP = {"female":{"नमस्कार. आरामात बस�
 "ac_sync_failed": "The last sync failed. Your progress is safe here; it will try again.",
 "ac_out": "Sign out",
 "ac_out_done": "Signed out",
-"ac_out_note": "Signing out keeps your progress on this device.",
+"ac_out_note": "Before signing out, your progress is saved to your account and then removed from this device. Sign in again to bring it back.",
 "ac_device_cloud": "Progress is saved on this device and in your account.",
 "ac_err": "Something went wrong:",
 "ac_err_cred": "The email or password is incorrect.",
@@ -2469,7 +2475,11 @@ const VOICE_MAP = {"female":{"नमस्कार. आरामात बस�
 "s_reminder_note_ios": "A gentle notification arrives every day at this time. If notifications are off, allow them for Sthira in iPhone Settings.",
 "s_device_note": "All your information — progress, journal, settings — is stored only on this iPhone. Nothing is sent to a server.",
 "about_title": "About this app",
-"about_voice": "Marathi narration was made with AI4Bharat Indic-TTS (MIT licence), a synthetic voice rather than a human narrator. In English the guidance is read by your device's built-in voice. Music and nature sounds are generated inside the app, so they are copyright-free."
+"about_voice": "Marathi narration was made with AI4Bharat Indic-TTS (MIT licence), a synthetic voice rather than a human narrator. In English the guidance is read by your device's built-in voice. Music and nature sounds are generated inside the app, so they are copyright-free.",
+"gate_in_title": "Welcome back",
+"gate_up_title": "Create your account",
+"gate_sub": "Sign in to keep your progress, journal and settings safe, and the same on the website and the iPhone app.",
+"gate_note": "Your information is linked only to your account and is never shown to anyone else."
 }}; STR.en = EN.strings;
 </script>
 <script>
@@ -2698,7 +2708,7 @@ function bindAccount(){
   f.addEventListener("submit", async e => {
     e.preventDefault();
     const a = ui.auth; const email = ($("#ac-email").value || "").trim(), pass = $("#ac-pass").value || "";
-    a.email = email; if (!S.profile.onboarded) ui.obAuth = true;
+    a.email = email;
     if (!email || !pass) { a.msg = t("ac_need_email"); a.ok = false; render(); return; }
     if (a.mode === "up" && pass.length < 6) { a.msg = t("ac_err_weak"); a.ok = false; render(); return; }
     a.busy = true; a.msg = ""; render();
@@ -3073,6 +3083,7 @@ const NAV = ["today","learn","wisdom","practice","journal","progress"];
 function render(){
   applyLang(); applyTheme();
   const root = $("#app");
+  if (!Cloud.on || ui.recovery) { root.innerHTML = renderGate(); bindAccount(); return; }
   if (!S.profile.onboarded) { root.innerHTML = renderOnboarding(); bindOb(); return; }
   const tabs = v => NAV.map(n => `<button class="tab" data-act="nav" data-arg="${n}" ${ui.view===n?'aria-current="page"':""}>${ic(n)}<span>${t("nav_"+n)}</span></button>`).join("");
   const view = ui.view==="lesson" ? "learn" : (ui.view==="wlesson"||ui.view==="wtest") ? "wisdom" : ui.view;
@@ -3088,14 +3099,24 @@ function renderView(){
 }
 
 const LANG_PICK = () => `<div class="pick" role="group" aria-label="Language / भाषा">${["mr","en"].map(l=>`<button class="opt" data-act="set-lang" data-arg="${l}" aria-pressed="${L()===l}" lang="${l}">${l==="en"?"English":"मराठी"}</button>`).join("")}</div>`;
+/* ---------- sign-in gate (shown before anything else) ---------- */
+function renderGate(){
+  const a = ui.auth || (ui.auth = { mode: "in", msg: "", ok: false, busy: false, email: "" });
+  const title = ui.recovery ? t("ac_set_pass") : a.mode === "up" ? t("gate_up_title") : t("gate_in_title");
+  return `<div class="ob gate"><div class="ob-inner">${LANG_PICK()}
+    <div class="gate-brand"><div class="ob-orb gate-orb">${orb()}</div><p class="eyebrow">${t("app")} · ${esc(t("tagline"))}</p></div>
+    <div class="stack"><h1>${title}</h1>${ui.recovery ? "" : `<p class="muted">${t("gate_sub")}</p>`}</div>
+    <section class="panel">${accountPanel(true)}</section>
+    <p class="xs muted">${t("gate_note")}</p></div></div>`;
+}
+
 /* ---------- onboarding ---------- */
 const OB_STEPS = ["welcome","exp","goals","time","tech","tod","safety","ready"];
 function renderOnboarding(){
   const step = OB_STEPS[ui.ob]; const p = S.profile; let body = ""; let canNext = true;
   const prog = `<div class="ob-prog">${OB_STEPS.map((s,i)=>`<i class="${i<=ui.ob?"on":""}"></i>`).join("")}</div>`;
   if (step==="lang") { body = `<h1>${t("ob_lang_title")}</h1><p class="muted">${t("ob_lang_sub")}</p><div class="langs">${["en","mr","hi"].map(l=>`<button class="card-opt" data-act="ob-lang" data-arg="${l}" aria-pressed="${L()===l}">${STR[l]["lang_"+l]}<span class="small muted" style="font-family:var(--f-body)">${STR[l].tagline}</span></button>`).join("")}</div>`; }
-  if (step==="welcome") body = `${LANG_PICK()}<div class="ob-orb">${orb()}</div><h1>${t("ob_welcome_title")}</h1><p class="muted">${t("ob_welcome_body")}</p><label class="field">${t("ob_name")}<input type="text" id="ob-name" value="${esc(p.name||Store.name)}" placeholder="${esc(t("ob_name_ph"))}" autocomplete="given-name"></label>
-    <details class="panel" ${ui.obAuth?"open":""} id="ob-auth"><summary class="small" style="cursor:pointer">${t("ac_ob")}</summary><div style="margin-top:12px">${accountPanel(true)}</div></details>`;
+  if (step==="welcome") body = `${LANG_PICK()}<div class="ob-orb">${orb()}</div><h1>${t("ob_welcome_title")}</h1><p class="muted">${t("ob_welcome_body")}</p><label class="field">${t("ob_name")}<input type="text" id="ob-name" value="${esc(p.name||Store.name)}" placeholder="${esc(t("ob_name_ph"))}" autocomplete="given-name"></label>`;
   if (step==="exp") body = `<h1>${t("ob_exp_title")}</h1><div class="stack">${["never","some","regular"].map(e=>`<button class="card-opt" data-act="ob-set" data-k="exp" data-arg="${e}" aria-pressed="${p.exp===e}"><b>${t("exp_"+e)}</b><span class="small muted">${t("exp_"+e+"_d")}</span></button>`).join("")}</div>`;
   if (step==="goals") { body = `<h1>${t("ob_goals_title")}</h1><p class="muted">${t("ob_goals_sub")}</p><div class="pick">${["relax","focus","emotion","aware","sleep","spirit","wisdom"].map(g=>`<button class="opt" data-act="ob-goal" data-arg="${g}" aria-pressed="${p.goals.includes(g)}">${t("goal_"+g)}</button>`).join("")}</div>`; canNext = p.goals.length>0; }
   if (step==="time") body = `<h1>${t("ob_time_title")}</h1><p class="muted">${t("ob_time_sub")}</p><div class="pick">${[5,10,15,20,30,45].map(m=>`<button class="opt num" data-act="ob-set" data-k="avail" data-arg="${m}" aria-pressed="${p.avail===m}">${t("min_short",{n:m})}</button>`).join("")}</div>`;
@@ -3652,11 +3673,15 @@ document.addEventListener("click", e => {
     case "jdel": ui.confirm = arg; render(); break;
     case "jdel-no": case "reset-no": ui.confirm = null; render(); break;
     case "jdel-yes": J.entries = J.entries.filter(x=>x.id!==arg); (J.deleted = J.deleted || {})[arg] = Date.now(); ui.confirm = null; saveJ(); render(); break;
-    case "ac-mode": ui.auth.mode = ui.auth.mode === "up" ? "in" : "up"; ui.auth.msg = ""; ui.auth.email = (($("#ac-email")||{}).value||"").trim(); if (!S.profile.onboarded) ui.obAuth = true; render(); break;
+    case "ac-mode": ui.auth.mode = ui.auth.mode === "up" ? "in" : "up"; ui.auth.msg = ""; ui.auth.email = (($("#ac-email")||{}).value||"").trim(); render(); break;
     case "ac-forgot": { const em = (($("#ac-email")||{}).value||"").trim(); ui.auth.email = em; if (!em) { ui.auth.msg = t("ac_need_email_only"); ui.auth.ok = false; render(); break; }
-      Cloud.forgot(em).then(()=>{ ui.auth.msg = t("ac_forgot_sent"); ui.auth.ok = true; }).catch(e=>{ ui.auth.msg = authErr(e); ui.auth.ok = false; }).then(()=>{ if (!S.profile.onboarded) ui.obAuth = true; render(); }); break; }
+      Cloud.forgot(em).then(()=>{ ui.auth.msg = t("ac_forgot_sent"); ui.auth.ok = true; }).catch(e=>{ ui.auth.msg = authErr(e); ui.auth.ok = false; }).then(()=>{ render(); }); break; }
     case "ac-sync": Cloud.sync(true); break;
-    case "ac-out": Cloud.signOut().then(()=>{ ui.auth = null; toast(t("ac_out_done")); render(); }); break;
+    case "ac-out": { b.disabled = true; const lang = L();
+      Cloud.sync().catch(()=>{}).then(() => Cloud.signOut()).then(() => {
+        S = DEFAULT(); S.profile.lang = lang; J = { entries:[], deleted:{} }; Store.writeLocal();
+        ui.auth = null; ui.view = "today"; ui.ob = 0; ui.confirm = null; toast(t("ac_out_done")); render(); window.scrollTo(0,0); });
+      break; }
     case "plan-accept": { const s = planSuggestion(); if (s) { S.plan.min = s.b; S.plan.since = Date.now(); save(); render(); } break; }
     case "plan-stay": S.plan.dismissedAt = Date.now(); S.plan.since = Date.now(); save(); render(); break;
     case "set-lang": S.profile.lang = arg; save(); render(); break;
@@ -3702,7 +3727,7 @@ async function boot(){
   if (quick === "wait") { render(); connecting.then(ok => { if (ok) finish(); }); }
   else await finish();
   const link = await Cloud.fromLink();
-  if (link === "recovery") { ui.recovery = true; if (S.profile.onboarded) ui.view = "settings"; else ui.obAuth = true; render(); }
+  if (link === "recovery") { ui.recovery = true; render(); }
   if (Cloud.on) Cloud.sync(!!link && link !== "recovery");
 }
 window.__sthira = { Audio, P, openGuided, plSeek, plEnd, get S(){ return S; } };

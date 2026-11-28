@@ -43,7 +43,9 @@ struct RootView: View {
     var body: some View {
         @Bindable var router = router
         Group {
-            if store.state.onboarded {
+            if !store.cloud.signedIn {
+                AuthGateView()
+            } else if store.state.onboarded {
                 TabView(selection: $router.tab) {
                     NavigationStack { TodayView() }
                         .tabItem { Label(T("nav_today"), systemImage: "sun.max") }.tag(Router.Tab.today)
